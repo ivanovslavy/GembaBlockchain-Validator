@@ -20,8 +20,9 @@ ever be used for your validator. Whatever the validator earns is yours.
  rewards + commission ──────────────────────────────────────────────────────────────────────────► your payout address
 ```
 
-1. **Apply** at validator.gembachain.io with your wallet. Gemba Verify checks who you are (a person or a
-   company). You run your node for **72 hours**. The app measures it, and you take a short knowledge test.
+1. **Apply** at validator.gembachain.io with your wallet. You run your node for **72 hours** and the app measures
+   it. A Gemba Verify check of who you are (a person or a company) and a short knowledge test are optional,
+   and they add points.
 2. **Score → amount.** The app computes points from objective criteria (§4), and the amount of GMB GEMBA lends
    follows from them: 1 000–10 000 GMB.
 3. **Vault.** The factory opens a vault for your wallet, funded from the treasury.
@@ -42,13 +43,15 @@ behaviour. Every other address keeps working exactly as before.
 
 | | minimum | recommended |
 |---|---|---|
-| CPU | 4 cores (x86_64 or arm64) | 4+ cores |
-| RAM | 8 GB | 16 GB |
-| Disk | 100 GB SSD / NVMe | 200 GB NVMe |
-| Network | stable, 20 Mbit/s, inbound TCP 26656 | wired, public IP |
-| OS | Linux with systemd (Ubuntu 24.04+, Debian 12+) | |
+| computer | Raspberry Pi 5, 4 GB RAM — or any Linux box with 4 cores (x86_64 or arm64) | Raspberry Pi 5, 8 GB RAM, or a 4-core server |
+| storage | 64 GB fast microSD (A2, V30/U3 — the class sold for 4K video) | 256 GB NVMe SSD |
+| network | stable home broadband; outgoing connections are enough | wired, always on |
+| OS | Linux with systemd (Raspberry Pi OS 64-bit, Ubuntu 24.04+, Debian 12+) | |
 
-A **Raspberry Pi 5** (8 GB, NVMe or a fast SD card) works.
+GEMBA's aim is that anyone can run a validator without an investment: the stake is lent, and the minimum hardware
+is a Raspberry Pi. The light profile (§3) keeps the disk use around 10–15 GB.
+
+Questions: the contact form at https://gembachain.io/#contact.
 
 ## 3. Install the node
 
@@ -67,16 +70,16 @@ MONIKER="my-validator" ./install.sh
 - `gemba-disk-guard`: alerts before the disk fills up;
 - the JSON-RPC, REST and gRPC servers stay local (127.0.0.1) or off.
 
-**Fast sync (state sync).** A new node doesn't replay the chain from block 1. It downloads a recent
-snapshot and verifies it against the validator set:
+**Fast start — automatic.** A new node doesn't replay the chain from block 1, and with the current binary it
+couldn't: the network has had coordinated upgrades. The installer starts it from a recent, verified state instead:
+1. it reads `https://statesync.gembachain.io/snapshots/latest.json`;
+2. downloads the snapshot archive and checks its sha256 and chain id;
+3. loads and restores it;
+4. checks the block header at that height with a light client against the public RPC (`/rpc`);
+5. starts the node, which continues from the backbone.
 
-```bash
-RPC=https://<snapshot RPC from the app>  # the app gives you the current one
-H=$(curl -s $RPC/block | jq -r .result.block.header.height); TH=$((H - 1000))
-HASH=$(curl -s "$RPC/block?height=$TH" | jq -r .result.block_id.hash)
-sed -i "/^\[statesync\]/,/^\[/ { s|^enable = .*|enable = true|; s|^rpc_servers = .*|rpc_servers = \"$RPC,$RPC\"|; s|^trust_height = .*|trust_height = $TH|; s|^trust_hash = .*|trust_hash = \"$HASH\"| }" ~/.gembad/config/config.toml
-sudo systemctl restart gembad
-```
+There is nothing to do by hand. `SNAPSHOT=off ./install.sh` skips it, if you bring your own data. The snapshots
+are made by a separate provider node and refreshed every few hours.
 
 Never change `pruning` on a node that is already a validator. Set it before the node becomes one.
 
@@ -90,7 +93,7 @@ burned and the validator is removed for ever (tombstoned).
 
 | criterion | how it is measured | points |
 |---|---|---|
-| Who you are | Gemba Verify: verified person / verified company | 10 / 20 |
+| Who you are (optional, recommended) | Gemba Verify: verified person / verified company; not checked = 0 | 10 / 20 |
 | Company age | from the company register via Verify: < 1 year / 1–3 years / > 3 years | 0 / 5 / 10 |
 | Node stable for 72 h | the app polls your node's RPC (26657, opened only to the app's IP) every 5 min: in sync and producing > 99% of the time | 25 (required) |
 | Watchdog and alerts | your watchdog sends signed heartbeats > 99% of the 72 h, and you confirm a test alert within 12 h | 10 |
@@ -99,9 +102,10 @@ burned and the validator is removed for ever (tombstoned).
 
 Maximum: company 100 points → 10 000 GMB; person 80 points → 8 000 GMB.
 
-**Required for every applicant:** clean Gemba Verify result (no sanctions), the 72-hour node check, and your
-EIP-712 signature accepting the current terms (validator agreement, GembaChain terms, privacy policy). A new
-wallet, or a new version of the terms, needs a new signature.
+**Required for every applicant:** the 72-hour node check and your EIP-712 signature accepting the current terms
+(validator agreement, GembaChain terms, privacy policy). A new wallet, or a new version of the terms, needs a new
+signature. The Gemba Verify check is optional; an applicant whom Verify blocks (for example a sanctions match)
+is refused.
 
 ## 5. The Validator Vault — every function
 

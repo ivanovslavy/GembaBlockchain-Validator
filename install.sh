@@ -123,6 +123,41 @@ configure() {
   fi
 }
 
+# Fast start from a published snapshot (default). A new node cannot replay the chain from block 1 with the current
+# binary (the network had coordinated upgrades), so it starts from a recent, verified state instead:
+#   latest.json → download the archive → sha256 check → snapshots load + restore → the light client checks the
+#   header at that height against the public RPC (comet bootstrap-state) → the node then continues from the peers.
+# SNAPSHOT=off skips it (e.g. when you bring your own data). SNAPSHOT_BASE overrides the provider.
+SNAPSHOT="${SNAPSHOT:-auto}"
+SNAPSHOT_BASE="${SNAPSHOT_BASE:-https://statesync.gembachain.io}"
+snapshot() {
+  [ "$SNAPSHOT" = "off" ] && { log "SNAPSHOT=off — the node will sync on its own"; return; }
+  if [ -d "$HOME_DIR/data/application.db" ] && [ -n "$(ls -A "$HOME_DIR/data/application.db" 2>/dev/null)" ]; then
+    log "node already has state — not touching it"; return
+  fi
+  log "fetching the latest snapshot manifest from $SNAPSHOT_BASE"
+  local m; m="$(curl -fsSL --max-time 20 "$SNAPSHOT_BASE/snapshots/latest.json")" || die "cannot read $SNAPSHOT_BASE/snapshots/latest.json (SNAPSHOT=off to skip)"
+  local chain h f url sha rpc th thash
+  chain=$(jq -r .chain_id <<<"$m"); h=$(jq -r .height <<<"$m"); f=$(jq -r .format <<<"$m"); url=$(jq -r .url <<<"$m")
+  sha=$(jq -r .sha256 <<<"$m"); rpc=$(jq -r .rpc <<<"$m"); th=$(jq -r .trust_height <<<"$m"); thash=$(jq -r .trust_hash <<<"$m")
+  [ "$chain" = "$CHAIN_ID" ] || die "snapshot is for $chain, not $CHAIN_ID"
+  [[ "$h" =~ ^[0-9]+$ && "$sha" =~ ^[0-9a-f]{64}$ && "$thash" =~ ^[0-9A-F]{64}$ ]] || die "malformed snapshot manifest"
+  case "$url" in "$SNAPSHOT_BASE"/*) ;; *) die "snapshot URL outside $SNAPSHOT_BASE";; esac
+  log "downloading snapshot at height $h"
+  curl -fL --retry 3 --max-time 3600 -o "$HOME_DIR/snapshot.tar.gz" "$url" || die "download failed"
+  echo "$sha  $HOME_DIR/snapshot.tar.gz" | sha256sum -c - >/dev/null || { rm -f "$HOME_DIR/snapshot.tar.gz"; die "snapshot sha256 MISMATCH"; }
+  "$BIN" snapshots load "$HOME_DIR/snapshot.tar.gz" --home "$HOME_DIR" >/dev/null
+  log "restoring the application state (a few minutes)"
+  "$BIN" snapshots restore "$h" "$f" --home "$HOME_DIR"
+  # light client: verify the block at $h against the public RPC, starting from the published trust point
+  local C="$HOME_DIR/config/config.toml"
+  sed -i "/^\[statesync\]/,/^\[/ { s|^rpc_servers = .*|rpc_servers = \"$rpc,$rpc\"|; s|^trust_height = .*|trust_height = $th|; s|^trust_hash = .*|trust_hash = \"$thash\"|; s|^trust_period = .*|trust_period = \"168h0m0s\"| }" "$C"
+  "$BIN" comet bootstrap-state --height "$h" --home "$HOME_DIR"
+  rm -f "$HOME_DIR/snapshot.tar.gz"
+  "$BIN" snapshots delete "$h" "$f" --home "$HOME_DIR" >/dev/null 2>&1 || true
+  log "state at height $h restored and verified — the node continues from the peers"
+}
+
 service() {
   log "installing + starting systemd service"
   local START="$BIN start --home $HOME_DIR --chain-id $CHAIN_ID --evm.evm-chain-id $EVM_CHAIN_ID --minimum-gas-prices $MIN_GAS_PRICES"
@@ -163,14 +198,15 @@ status() {
     status: curl -s localhost:26657/status | jq .result.sync_info
     update: re-run ./install.sh
 
- When catching_up=false (fully synced), BECOME A VALIDATOR:
+ When catching_up=false (fully synced), BECOME A VALIDATOR — with your own GMB as below,
+ or with GMB lent by GEMBA through a Validator Vault: https://validator.gembachain.io
    gembad keys add validator                 # or import an existing key
    # fund it with GMB from the faucet above the $MIN_SELF_BOND_GMB GMB min self-bond, then:
    gembad tx staking create-validator \\
      --amount ${MIN_SELF_BOND_GMB}000000000000000000agmb \\
      --pubkey "\$(gembad comet show-validator)" \\
      --moniker "$MONIKER" --commission-rate 0.10 --commission-max-rate 0.20 \\
-     --commission-max-change-rate 0.01 --min-self-delegation 1 \\
+     --commission-max-change-rate 0.01 --min-self-delegation ${MIN_SELF_BOND_GMB}000000000000000000 \\
      --chain-id $CHAIN_ID --from validator \\
      --gas auto --gas-adjustment 1.3 --gas-prices $MIN_GAS_PRICES
 ============================================================================
@@ -178,4 +214,4 @@ EOF
 }
 
 log "GembaBlockchain validator installer — $NETWORK (moniker=$MONIKER)"
-deps; go_toolchain; build; init_node; genesis; configure; service; status
+deps; go_toolchain; build; init_node; genesis; configure; snapshot; service; status

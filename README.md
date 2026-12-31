@@ -10,7 +10,7 @@ There are two ways to become a validator:
 |---|---|---|
 | stake | your own ≥ 1 000 GMB | GEMBA lends 1 000–10 000 GMB, held in a contract that you control |
 | how | `create-validator` from your key | apply at **[validator.gembachain.io](https://validator.gembachain.io)**, then `vault.createValidator` |
-| approval | none (permissionless) | Gemba Verify, a 72-hour node check, an objective score |
+| approval | none (permissionless) | a 72-hour node check and an objective score (a Gemba Verify check is optional and adds points) |
 | rewards | yours | yours (paid straight to your payout address) |
 
 Both ways use the same node, installed the same way.
@@ -31,16 +31,18 @@ dials the backbone as persistent peers. It sets the **light profile**:
 - `mempool.type = "app"` (required by the EVM mempool);
 - a systemd service.
 
-Requirements: Linux with systemd, x86_64 or arm64, 4 cores, 8 GB RAM, 100–200 GB SSD, inbound TCP 26656.
-A Raspberry Pi 5 (8 GB, NVMe) works.
+Requirements: minimum a Raspberry Pi 5 with 4 GB RAM and a fast 64 GB microSD (A2, V30/U3), or any 4-core
+Linux box; recommended 8 GB RAM and a 256 GB NVMe. Outgoing connections are enough; nothing has to be forwarded.
+Questions: the contact form at https://gembachain.io/#contact.
 
 ```bash
 journalctl -u gembad -f
 curl -s localhost:26657/status | jq .result.sync_info        # wait for catching_up=false
 ```
 
-Fast sync: set `STATESYNC_RPC=<CometBFT RPC that serves snapshots>` before `./install.sh`, and the node starts
-from a recent snapshot instead of block 1.
+Fast start is automatic: the installer downloads the latest verified snapshot from
+https://statesync.gembachain.io (sha256 + light-client check of the header) and the node continues from there.
+`SNAPSHOT=off` skips it.
 
 Set everything before the node becomes a validator. Never change `pruning` on a running validator. Keep
 `config/priv_validator_key.json` on **one** machine only, with an offline backup. Two machines signing with the
