@@ -11,6 +11,10 @@ install -m 600 -o root /dev/stdin /etc/gemba/unjailer.key <<< "0x…"           
 gemba-vault-unjail -rpc http://127.0.0.1:8545 -vault 0xYourVault -key-file /etc/gemba/unjailer.key -dry-run
 ```
 
+Normally `../../setup-watchdog.sh` does all of this: it builds the tool, creates the key with
+`-new-key -key-file /etc/gemba/unjailer.key` (prints only the address) and installs the watchdog and the heartbeat
+(`-heartbeat -application va_… -height N`, a signed off-chain "alive" message for the app).
+
 `auto-unjail.sh` uses it when `VAULT_ADDRESS` (and optionally `UNJAILER_KEY_FILE`, `EVM_RPC`) is set in
 `validator-auto.env`. The node needs JSON-RPC on 127.0.0.1 only (`[json-rpc] enable = true`,
 `address = "127.0.0.1:8545"`). It refuses a key file readable by group/others. Exit codes: 0 ok, 1 config,

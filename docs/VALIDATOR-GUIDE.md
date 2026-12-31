@@ -168,11 +168,28 @@ await vault.createValidator(
 ## 6. Staying out of jail
 
 The testnet jails a validator that signs fewer than 50 of the last 100 blocks (about 4 minutes down).
-The penalty is a 1% slash and a 10-minute jail. Run the **watchdog** from `gemba-validator/auto`:
-- detects a stuck node (height not moving) → restarts it → waits for sync;
-- if the validator is jailed, it calls `vault.unjail()` with the **unjailer key**. That key can't do anything
+The penalty is a 1% slash and a 10-minute jail. Without automation you bring it back yourself: start the node,
+wait until it has synced, then **Unjail** in the app (operator wallet). The dashboard shows when it is in jail.
+
+**Automatic unjail (optional, one command).** The app's step "Automatic unjail" (right after creating the
+validator, or later from "My validator") gives you the command ready to copy. On the node machine:
+
+```bash
+cd ~/GembaBlockchain-Validator && git pull
+./setup-watchdog.sh 0xYourVault va_yourApplication
+```
+
+It builds the small unjail helper, **creates the unjailer key on that machine** (`/etc/gemba/unjailer.key`,
+0600, never printed, never leaves the machine), installs the watchdog and shows only the key's **address**.
+Then, in the app: allow that address in your vault (one transaction) and send it 0.5 GMB for gas (one click,
+about 50 unjails). The watchdog, every 5 minutes:
+- detects a stuck node (no peers, height not moving) → restarts it → waits for sync;
+- if the validator is jailed, it calls `vault.unjail()` with the unjailer key. That key can't do anything
   else, so a compromised server can't touch your stake;
-- sends signed heartbeats to the app, which scores them (§4) and alerts you by e-mail.
+- sends a signed heartbeat to the app (off chain, no gas), so the app shows that the automation is alive.
+
+Re-running the command is safe (same key, same address). To stop it:
+`sudo systemctl disable --now gemba-auto-unjail.timer gemba-heartbeat.timer`.
 
 Never run a second copy of the validator "for safety". That is the double sign from §3.
 

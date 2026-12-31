@@ -8,15 +8,33 @@
 // The key file holds one 0x-prefixed secp256k1 private key, mode 0600, owned by the watchdog's user.
 // Exit codes: 0 sent and succeeded (or -dry-run passed), 1 usage/config, 2 RPC/simulation failure,
 // 3 transaction mined but reverted.
+//
+// Two helper modes for setup-watchdog.sh:
+//
+//	gemba-vault-unjail -new-key -key-file /etc/gemba/unjailer.key   creates the key (0600) and prints ONLY its address;
+//	                                                                 an existing file is kept and its address printed
+//	gemba-vault-unjail -address -key-file /etc/gemba/unjailer.key    prints the address of an existing key
+//	gemba-vault-unjail -heartbeat -api https://validator.gembachain.io -application va_… -height N -key-file …
+//	    signs "gemba-validator-heartbeat:<application>:<unix time>:<height>" (EIP-191) and posts it: the app shows
+//	    that the watchdog is alive. Nothing is sent on chain, it costs no gas.
+//
+// The private key is never printed, in any mode.
 package main
 
 import (
+	"bytes"
 	"context"
 	"crypto/ecdsa"
+	"encoding/json"
+	"errors"
 	"flag"
 	"fmt"
+	"io"
+	"io/fs"
 	"math/big"
+	"net/http"
 	"os"
+	"regexp"
 	"strings"
 	"time"
 
@@ -54,13 +72,94 @@ func loadKey(path string) *ecdsa.PrivateKey {
 	return k
 }
 
+// newKey creates the unjailer key in a 0600 file without ever printing it; an existing file is kept.
+func newKey(path string) *ecdsa.PrivateKey {
+	if _, err := os.Stat(path); err == nil {
+		return loadKey(path)
+	} else if !errors.Is(err, fs.ErrNotExist) {
+		die(1, "key file: %v", err)
+	}
+	k, err := crypto.GenerateKey()
+	if err != nil {
+		die(1, "generate key: %v", err)
+	}
+	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+	if err != nil {
+		die(1, "create key file: %v", err)
+	}
+	if _, err := fmt.Fprintf(f, "0x%x\n", crypto.FromECDSA(k)); err != nil {
+		f.Close()
+		os.Remove(path)
+		die(1, "write key file: %v", err)
+	}
+	if err := f.Close(); err != nil {
+		die(1, "write key file: %v", err)
+	}
+	return k
+}
+
+var appID = regexp.MustCompile(`^va_[0-9a-f]{24}$`)
+
+// heartbeat posts one signed "the watchdog is alive" message to the validator app (off chain, no gas).
+func heartbeat(api, application string, height uint64, key *ecdsa.PrivateKey) {
+	if !appID.MatchString(application) {
+		die(1, "bad -application (va_ followed by 24 hex characters)")
+	}
+	ts := time.Now().Unix()
+	msg := fmt.Sprintf("gemba-validator-heartbeat:%s:%d:%d", application, ts, height)
+	hash := crypto.Keccak256([]byte(fmt.Sprintf("\x19Ethereum Signed Message:\n%d%s", len(msg), msg)))
+	sig, err := crypto.Sign(hash, key)
+	if err != nil {
+		die(1, "sign: %v", err)
+	}
+	sig[64] += 27
+	body, _ := json.Marshal(map[string]any{"application": application, "ts": ts, "height": height, "signature": fmt.Sprintf("0x%x", sig)})
+	c := &http.Client{Timeout: 20 * time.Second}
+	r, err := c.Post(strings.TrimRight(api, "/")+"/api/heartbeat", "application/json", bytes.NewReader(body))
+	if err != nil {
+		die(2, "heartbeat: %v", err)
+	}
+	defer r.Body.Close()
+	out, _ := io.ReadAll(io.LimitReader(r.Body, 512))
+	if r.StatusCode != 200 {
+		die(2, "heartbeat refused (%d): %s", r.StatusCode, strings.TrimSpace(string(out)))
+	}
+	fmt.Println("heartbeat ok")
+}
+
 func main() {
 	rpc := flag.String("rpc", "http://127.0.0.1:8545", "EVM JSON-RPC of the local node")
+	mkKey := flag.Bool("new-key", false, "create the unjailer key in -key-file (kept if it exists) and print its address")
+	showAddr := flag.Bool("address", false, "print the address of the key in -key-file")
+	beat := flag.Bool("heartbeat", false, "send one signed heartbeat to -api for -application")
+	api := flag.String("api", "https://validator.gembachain.io", "validator app, for -heartbeat")
+	application := flag.String("application", "", "application id (va_…), for -heartbeat")
+	height := flag.Uint64("height", 0, "the node's current block height, for -heartbeat")
 	vaultHex := flag.String("vault", "", "ValidatorVault address")
 	keyFile := flag.String("key-file", "", "file with the unjailer private key (0600)")
 	dry := flag.Bool("dry-run", false, "only simulate (eth_call), send nothing")
 	timeout := flag.Duration("timeout", 90*time.Second, "overall timeout")
 	flag.Parse()
+	switch {
+	case *mkKey || *showAddr:
+		if *keyFile == "" {
+			die(1, "usage: -new-key|-address -key-file <file>")
+		}
+		var k *ecdsa.PrivateKey
+		if *mkKey {
+			k = newKey(*keyFile)
+		} else {
+			k = loadKey(*keyFile)
+		}
+		fmt.Println(crypto.PubkeyToAddress(k.PublicKey).Hex())
+		return
+	case *beat:
+		if *keyFile == "" {
+			die(1, "usage: -heartbeat -application va_… -key-file <file> [-api url] [-height n]")
+		}
+		heartbeat(*api, *application, *height, loadKey(*keyFile))
+		return
+	}
 	if !common.IsHexAddress(*vaultHex) || *keyFile == "" {
 		die(1, "usage: -vault 0x… -key-file <file> [-rpc url] [-dry-run]")
 	}
