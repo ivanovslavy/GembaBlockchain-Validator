@@ -16,8 +16,8 @@
 # unchanged — the slash goes to the faucet via x/slashfunds), and that undelegate + claimRewards from the
 # jailed, slashed validator work through the precompile.
 #
-# NB: the node binary must be NAMED `gembad` (as in up.sh/down.sh): node3 is stopped with
-# `pkill -f "gembad start --home $BASE/node3"`, which does not match e.g. `gembad-head start`.
+# node3 is stopped with `pkill -f "gembad[^ ]* start --home $BASE/node3"` — the same pattern as
+# devnet/down.sh, so versioned binary names (gembad-<commit>) work too.
 # =============================================================================
 set -uo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"; SEC="$(cd "$HERE/.." && pwd)"
@@ -62,7 +62,7 @@ S0="$(supply)"; R0="$(remaining)"; B0="$(evm_bal)"; read -r T0 SH0 J0 ST0 <<<"$(
 echo "before: room=$R0 probeBal=$B0 val tokens=$T0 shares=$SH0 jailed=$J0 $ST0"
 
 # ---- stop node3, delegate ~every block until jailed+slashed and 5 blocks after ----
-pkill -9 -f "gembad start --home $BASE/node3" 2>/dev/null
+pkill -9 -f "gembad[^ ]* start --home $BASE/node3" 2>/dev/null
 echo ">> node3 stopped; delegating 0.5 GMB per block through the precompile ..."
 NONCE="$(cast nonce "$ME" --rpc-url "$RPC")"; HASHES=(); AMT="$(gmb 0.5)"; jailed_at=""; last_h=0
 for i in $(seq 1 70); do
