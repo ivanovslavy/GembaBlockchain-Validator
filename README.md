@@ -91,16 +91,24 @@ kind of caller: a contract marked in the registry's storage slot 0, read from th
 the node behaves exactly like upstream. The testnet runs this build (`a6d6849`) since block 6 975 420
 (2026-12-31, coordinated halt-height upgrade, about 96 s of downtime).
 
-## 3. Keep it running — watchdog
+## 3. Keep it running — automatic upgrades, watchdog, alerts
 
-[`auto/`](auto/) holds the scripts the backbone validators run:
-- **watchdog:** detects a stuck node → restarts it → waits for sync → unjails;
-- **disk guard:** alerts before the disk fills up;
-- **chain-halt monitor:** alerts when the chain stops.
+**Automatic upgrades (always on).** `install.sh` runs the node under cosmovisor and installs the upgrade agent
+([`auto/upgrade-agent.sh`](auto/upgrade-agent.sh)). A new version is announced on chain (a software-upgrade proposal
+with the commit of this repository); the agent builds exactly that commit from source on your machine, and at the
+upgrade height cosmovisor switches to it. The node patch that makes this work,
+[`src/chain/gembad/gembad-upgrade-handler.patch`](src/chain/gembad/gembad-upgrade-handler.patch), is inert in every
+ordinary build. Rehearsed on a 4-validator devnet: [`devnet/auto-upgrade-rehearsal.sh`](devnet/auto-upgrade-rehearsal.sh).
 
-For a vault validator, set `VAULT_ADDRESS` in `/etc/gemba/validator-auto.env`. The unjail then goes through
-`vault.unjail()`, signed by the unjail-only key ([`auto/vault-unjail`](auto/vault-unjail/)), and that key can do
-nothing else.
+**Automatic unjail (optional, one command):** [`setup-watchdog.sh`](setup-watchdog.sh) — the app's wizard gives it
+ready to copy. It creates an unjail-only key on your machine (only its address is shown), and the watchdog
+restarts a stuck node, waits for sync and calls `vault.unjail()` with that key, which can do nothing else
+([`auto/vault-unjail`](auto/vault-unjail/)). Proven live: node stopped → jailed → restarted and unjailed by itself.
+
+**E-mail alerts** come from validator.gembachain.io (jail, missing blocks, a scheduled payout change, low gas for
+the automation, a silent watchdog) — nothing to install.
+
+[`auto/`](auto/) also holds what the backbone validators run: the disk guard and the chain-halt monitor.
 
 ## 4. Tests — what is proven, and how to reproduce it
 

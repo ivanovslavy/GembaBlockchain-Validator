@@ -1,0 +1,35 @@
+
+=== 0  devnet on the OLD binary, every node under cosmovisor ===
+>> tighten slashing (fast downtime jail) + ensure mempool=app, propagate genesis
+   + governance: 20 s voting
+>> initialised, not started (NO_START=1)
+PASS  devnet producing, height 3, version a6d6849
+
+=== 1  governance: a software-upgrade plan, all four validators vote yes ===
+INFO  proposal tx: gas estimate: 276294
+{"height":"0","txhash":"BF25512E603728A9DFFA6C5AD79112A0D4430577DFC392BE60E967E885253EC2","codespace":"","code":0,"data":"","raw_log":"","logs":[],"info":"","gas_wanted":"0","gas_used":"0","tx":null,"timestamp":"","events":[]}
+PASS  proposal 1 submitted (upgrade "gemba-auto-1" at height 703)
+PASS  proposal passed
+PASS  plan scheduled: {"name":"gemba-auto-1","height":"703","info":"{\"commit\":\"89d271c647fc13bf17e7ee287e5cb814e1226752\"}"}
+
+=== 2  the upgrade agent on every node (it builds once from the published source; the others reuse it) ===
+warning: filtering not recognized by server, ignoring
+PASS  node0 prepared in 13s: 89d271c
+PASS  node1 prepared in 0s: 89d271c
+PASS  node2 prepared in 1s: 89d271c
+PASS  node3 prepared in 1s: 89d271c
+PASS  prepared before the upgrade height (43 < 703)
+
+=== 3  the upgrade height: every node stops, cosmovisor switches, the chain goes on ===
+PASS  node0 at height 718, cosmovisor current → upgrades/gemba-auto-1
+PASS  node1 at height 718, cosmovisor current → upgrades/gemba-auto-1
+PASS  node2 at height 718, cosmovisor current → upgrades/gemba-auto-1
+PASS  node3 at height 718, cosmovisor current → upgrades/gemba-auto-1
+PASS  same app hash on all four at height 708
+INFO  pause at the upgrade: block 702 2026-12-31T21:27:04.555936778Z → block 703 2026-12-31T21:27:05.752386844Z (1 s)
+PASS  chain records upgrade "gemba-auto-1" applied at 703
+PASS  no validator jailed
+INFO  11:27PM ERR UPGRADE "gemba-auto-1" NEEDED at height: 703: {"commit":"89d271c647fc13bf17e7ee287e5cb814e1226752"} module=x/upgr
+
+=== result ===
+FAILS=0

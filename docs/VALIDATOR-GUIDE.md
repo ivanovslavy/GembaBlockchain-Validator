@@ -3,7 +3,7 @@
 **Network:** gemba-testnet-1 (EVM chain id 821207). Testnet GMB has no market price.
 **App:** https://validator.gembachain.io · **Explorer:** https://testnet.gembascan.io
 **Status (2026-12-31):** the Validator Vault contracts and the chain support (gembad `a6d6849`) are live on
-the testnet. Addresses: [`contracts/deployments/validator-vault-gemba-testnet-1.json`](../../contracts/deployments/).
+the testnet. Addresses: [`contracts/deployments/validator-vault-gemba-testnet-1.json`](../contracts/deployments/).
 
 GEMBA runs the four genesis validators. Anybody else can run one too: you bring the node, and GEMBA lends you
 the GMB stake. The stake stays locked in a contract, the **Validator Vault**, that you control. It can only
@@ -80,6 +80,21 @@ couldn't: the network has had coordinated upgrades. The installer starts it from
 
 There is nothing to do by hand. `SNAPSHOT=off ./install.sh` skips it, if you bring your own data. The snapshots
 are made by a separate provider node and refreshed every few hours.
+
+**Upgrades — automatic.** The installer runs the node under **cosmovisor** and installs the **upgrade agent**.
+Nothing to switch on, and nothing to do at upgrade time:
+1. a new node version is announced **on chain**: a software-upgrade proposal (name, block height, commit of this
+   public repository), voted by the validators;
+2. every 10 minutes the agent on your machine checks for a scheduled upgrade. When there is one, it takes exactly
+   that commit, checks that it is on the `main` branch of this repository, **builds gembad from source on your
+   machine** (no downloaded binaries) and puts it where cosmovisor expects it;
+3. at the upgrade height every node stops at the same block with `UPGRADE NEEDED` (old and new versions must not
+   mix); cosmovisor switches to the prepared binary and starts it again, and the chain goes on.
+
+The upgrade height is set well ahead (at least 48 hours on the testnet), so the agent has time to build. Its log:
+`~/.cache/gemba-upgrade/agent.log`. An existing node gets it by `git pull && ./install.sh` (same version: no
+rebuild, a restart of about 10 seconds). Tested end to end on a 4-validator devnet: governance plan → agent → switch,
+same app hash on every node, nobody jailed ([result](../devnet/RESULT-2026-12-31-auto-upgrade.txt)).
 
 Never change `pruning` on a node that is already a validator. Set it before the node becomes one.
 
@@ -187,6 +202,12 @@ about 50 unjails). The watchdog, every 5 minutes:
 - if the validator is jailed, it calls `vault.unjail()` with the unjailer key. That key can't do anything
   else, so a compromised server can't touch your stake;
 - sends a signed heartbeat to the app (off chain, no gas), so the app shows that the automation is alive.
+
+**E-mail alerts — from our server, nothing to install.** With a confirmed e-mail in your application, the app
+watches your vault every minute and writes only when something changes: jailed and back, missing blocks (before a
+jail), a payout change was scheduled (3 days to cancel it if it was not you), the automatic unjail is running out
+of gas, the watchdog has gone quiet, the validator is leaving. On by default; each kind can be switched off in
+the dashboard ("E-mail alerts") or with the link in every mail.
 
 Re-running the command is safe (same key, same address). To stop it:
 `sudo systemctl disable --now gemba-auto-unjail.timer gemba-heartbeat.timer`.
