@@ -10,7 +10,7 @@ There are two ways to become a validator:
 |---|---|---|
 | stake | your own ≥ 1 000 GMB | GEMBA lends 1 000–10 000 GMB, held in a contract that you control |
 | how | `create-validator` from your key | apply at **[validator.gembachain.io](https://validator.gembachain.io)**, then `vault.createValidator` |
-| approval | none (permissionless) | a 72-hour node check and an objective score (a Gemba Verify check is optional and adds points) |
+| approval | none (permissionless) | none needed for the minimum 1 000 GMB; optional checks (node 72 h, Gemba Verify, test, watchdog) add points, up to 10 000 GMB |
 | rewards | yours | yours (paid straight to your payout address) |
 
 Both ways use the same node, installed the same way.

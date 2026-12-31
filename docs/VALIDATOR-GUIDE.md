@@ -20,9 +20,9 @@ ever be used for your validator. Whatever the validator earns is yours.
  rewards + commission ──────────────────────────────────────────────────────────────────────────► your payout address
 ```
 
-1. **Apply** at validator.gembachain.io with your wallet. You run your node for **72 hours** and the app measures
-   it. A Gemba Verify check of who you are (a person or a company) and a short knowledge test are optional,
-   and they add points.
+1. **Apply** at validator.gembachain.io with your wallet. You can start **right away with the minimum
+   1 000 GMB**. Optional checks add points: your node measured for 72 hours, a Gemba Verify check of who you
+   are (a person or a company), a short knowledge test, a watchdog.
 2. **Score → amount.** The app computes points from objective criteria (§4), and the amount of GMB GEMBA lends
    follows from them: 1 000–10 000 GMB.
 3. **Vault.** The factory opens a vault for your wallet, funded from the treasury.
@@ -95,17 +95,18 @@ burned and the validator is removed for ever (tombstoned).
 |---|---|---|
 | Who you are (optional, recommended) | Gemba Verify: verified person / verified company; not checked = 0 | 10 / 20 |
 | Company age | from the company register via Verify: < 1 year / 1–3 years / > 3 years | 0 / 5 / 10 |
-| Node stable for 72 h | the app polls your node's RPC (26657, opened only to the app's IP) every 5 min: in sync and producing > 99% of the time | 25 (required) |
+| Node stable for 72 h (optional) | the app polls your node's RPC (26657, opened only to the app's IP) every 5 min: in sync > 99% of the time with the same validator key | 25 |
 | Watchdog and alerts | your watchdog sends signed heartbeats > 99% of the 72 h, and you confirm a test alert within 12 h | 10 |
 | Knowledge test | 20 questions; ≥ 90% passes; you can retake it after 24 h | 10 |
 | History as a GembaChain validator | proven with a signature by that validator's operator key, measured on the archive node: > 99% signed over 6 continuous months / 1 year within the last 24 months; a double sign gives 0 | 10 / 25 |
 
 Maximum: company 100 points → 10 000 GMB; person 80 points → 8 000 GMB.
 
-**Required for every applicant:** the 72-hour node check and your EIP-712 signature accepting the current terms
-(validator agreement, GembaChain terms, privacy policy). A new wallet, or a new version of the terms, needs a new
-signature. The Gemba Verify check is optional; an applicant whom Verify blocks (for example a sanctions match)
-is refused.
+**Required:** only your EIP-712 signature accepting the current terms (validator agreement, GembaChain terms,
+privacy policy), given when you create the validator. A new wallet, or a new version of the terms, needs a new
+signature. Every check above is optional: with none of them you start at the minimum 1 000 GMB. An applicant
+whom Gemba Verify blocks (for example a sanctions match) is refused. To keep the treasury's weekly allowance
+for real operators, the app opens at most two vaults per network address per day.
 
 ## 5. The Validator Vault — every function
 
