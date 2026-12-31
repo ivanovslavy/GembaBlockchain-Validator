@@ -196,19 +196,29 @@ func newKey(path string) *ecdsa.PrivateKey {
 var appID = regexp.MustCompile(`^va_[0-9a-f]{24}$`)
 
 // heartbeat posts one signed "the watchdog is alive" message to the validator app (off chain, no gas).
-func heartbeat(api, application string, height uint64, key *ecdsa.PrivateKey) {
+func heartbeat(api, application string, height uint64, disk int, reboot bool, key *ecdsa.PrivateKey) {
 	if !appID.MatchString(application) {
 		die(1, "bad -application (va_ followed by 24 hex characters)")
 	}
 	ts := time.Now().Unix()
 	msg := fmt.Sprintf("gemba-validator-heartbeat:%s:%d:%d", application, ts, height)
+	payload := map[string]any{"application": application, "ts": ts, "height": height}
+	if disk >= 0 && disk <= 100 { // the machine: disk use in % and whether a security update waits for a reboot
+		rb := 0
+		if reboot {
+			rb = 1
+		}
+		msg += fmt.Sprintf(":%d:%d", disk, rb)
+		payload["disk"], payload["reboot"] = disk, rb
+	}
 	hash := crypto.Keccak256([]byte(fmt.Sprintf("\x19Ethereum Signed Message:\n%d%s", len(msg), msg)))
 	sig, err := crypto.Sign(hash, key)
 	if err != nil {
 		die(1, "sign: %v", err)
 	}
 	sig[64] += 27
-	body, _ := json.Marshal(map[string]any{"application": application, "ts": ts, "height": height, "signature": fmt.Sprintf("0x%x", sig)})
+	payload["signature"] = fmt.Sprintf("0x%x", sig)
+	body, _ := json.Marshal(payload)
 	c := &http.Client{Timeout: 20 * time.Second}
 	r, err := c.Post(strings.TrimRight(api, "/")+"/api/heartbeat", "application/json", bytes.NewReader(body))
 	if err != nil {
@@ -230,6 +240,8 @@ func main() {
 	api := flag.String("api", "https://validator.gembachain.io", "validator app, for -heartbeat")
 	application := flag.String("application", "", "application id (va_…), for -heartbeat")
 	height := flag.Uint64("height", 0, "the node's current block height, for -heartbeat")
+	disk := flag.Int("disk", -1, "with -heartbeat: disk use of the node machine in % (-1 = not reported)")
+	reboot := flag.Bool("reboot", false, "with -heartbeat: a security update waits for a reboot")
 	claim := flag.Bool("claim", false, "pay the vault's rewards out (claimRewards) to the operator's payout address")
 	claimMin := flag.String("claim-min", "10", "with -claim: only when at least this many GMB are pending")
 	reserve := flag.String("gas-reserve", "0.1", "with -claim: keep at least this many GMB on the key for unjails")
@@ -255,7 +267,7 @@ func main() {
 		if *keyFile == "" {
 			die(1, "usage: -heartbeat -application va_… -key-file <file> [-api url] [-height n]")
 		}
-		heartbeat(*api, *application, *height, loadKey(*keyFile))
+		heartbeat(*api, *application, *height, *disk, *reboot, loadKey(*keyFile))
 		return
 	}
 	if !common.IsHexAddress(*vaultHex) || *keyFile == "" {

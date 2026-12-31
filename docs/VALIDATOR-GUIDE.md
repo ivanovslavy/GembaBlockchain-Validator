@@ -205,12 +205,19 @@ about 50 unjails). The watchdog, every 5 minutes:
 - **pays your rewards out once a day** (`claimRewards()`, at a time fixed per machine) when at least 10 GMB is
   pending. The contract sends them only to your payout address, so the automation cannot redirect them. It
   keeps 0.1 GMB on the key for unjails and skips otherwise. One payout costs about 0.001 GMB of gas.
-  `AUTO_CLAIM=off` or `CLAIM_MIN_GMB=25` in front of the command changes it.
+  `AUTO_CLAIM=off` or `CLAIM_MIN_GMB=25` in front of the command changes it;
+- **takes care of the machine:** automatic security updates of the system (unattended-upgrades; never an automatic
+  reboot), the system log capped at 300 MB so it can never fill the disk, and the heartbeat reports disk use and a
+  pending reboot, so the app warns you by e-mail at 90 % disk or when a security update needs a reboot.
+
+**Statistics in the dashboard** (for every vault, from the chain): signed blocks over the last 24 hours and 7 days,
+jails in the last 7 days, the rewards waiting to be paid out, and the recent events (jail, back, payouts, with links).
 
 **E-mail alerts — from our server, nothing to install.** With a confirmed e-mail in your application, the app
 watches your vault every minute and writes only when something changes: jailed and back, missing blocks (before a
 jail), a payout change was scheduled (3 days to cancel it if it was not you), the automatic unjail is running out
-of gas, the watchdog has gone quiet, the validator is leaving (and, if you switch it on, every payout). On by default; each kind can be switched off in
+of gas, the watchdog has gone quiet, the node machine's disk is almost full or it needs a reboot, the validator is
+leaving (and, if you switch it on, every payout). On by default; each kind can be switched off in
 the dashboard ("E-mail alerts") or with the link in every mail.
 
 Re-running the command is safe (same key, same address). To stop it:

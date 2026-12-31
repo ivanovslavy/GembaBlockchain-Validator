@@ -105,10 +105,12 @@ ready to copy. It creates an unjail-only key on your machine (only its address i
 restarts a stuck node, waits for sync and calls `vault.unjail()` with that key, which can do nothing else
 ([`auto/vault-unjail`](auto/vault-unjail/)). Proven live: node stopped → jailed → restarted and unjailed by itself.
 The same key pays the rewards out once a day when at least 10 GMB is pending; the contract sends them only to
-the operator's payout address.
+the operator's payout address. The same command also turns on automatic security updates (no automatic reboot)
+and caps the system log, and the heartbeat reports disk use and a pending reboot to the app.
 
 **E-mail alerts** come from validator.gembachain.io (jail, missing blocks, a scheduled payout change, low gas for
-the automation, a silent watchdog) — nothing to install.
+the automation, a silent watchdog, a nearly full disk or a needed reboot) — nothing to install. The dashboard shows
+statistics for every vault: signed blocks over 24 hours and 7 days, jails, pending rewards and recent events.
 
 [`auto/`](auto/) also holds what the backbone validators run: the disk guard and the chain-halt monitor.
 

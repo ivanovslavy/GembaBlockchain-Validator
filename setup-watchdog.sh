@@ -15,7 +15,10 @@
 #      app can show that the automation is alive (off chain, no gas);
 #   6. pays your rewards out once a day (claimRewards — they always go to YOUR payout address) when at least
 #      CLAIM_MIN_GMB (default 10) is pending, keeping CLAIM_RESERVE_GMB (default 0.1) on the key for unjails.
-#      AUTO_CLAIM=off ./setup-watchdog.sh … switches it off; CLAIM_MIN_GMB=25 ./setup-watchdog.sh … changes it.
+#      AUTO_CLAIM=off ./setup-watchdog.sh … switches it off; CLAIM_MIN_GMB=25 ./setup-watchdog.sh … changes it;
+#   7. takes care of the machine: automatic SECURITY updates of the system (unattended-upgrades, never an
+#      automatic reboot — the app tells you when one is needed), the system log capped at 300 MB so it can never
+#      fill the disk, and the heartbeat reports disk use, so the app e-mails you before the disk is full.
 #
 # Then, in the app: paste the address, allow it in your vault, and send it a little GMB for gas (0.5 GMB is
 # about 50 unjails). That address can do NOTHING except unjail your validator.
@@ -153,7 +156,11 @@ set -euo pipefail
 [ -n "${APPLICATION:-}" ] || exit 0
 h=$(curl -s --max-time 5 localhost:26657/status | jq -r .result.sync_info.latest_block_height 2>/dev/null || echo 0)
 [[ "$h" =~ ^[0-9]+$ ]] || h=0
-exec /usr/local/bin/gemba-vault-unjail -heartbeat -api "$VALIDATOR_APP" -application "$APPLICATION" -height "$h" -key-file "$UNJAILER_KEY_FILE"
+# the machine: the fuller of / and the node's data disk, and whether a security update waits for a reboot
+d=$(df --output=pcent / "${GEMBAD_HOME:-/}" 2>/dev/null | tail -n +2 | tr -dc '0-9\n' | sort -n | tail -1)
+[[ "$d" =~ ^[0-9]+$ ]] || d=-1
+rb=false; [ -f /var/run/reboot-required ] && rb=true
+exec /usr/local/bin/gemba-vault-unjail -heartbeat -api "$VALIDATOR_APP" -application "$APPLICATION" -height "$h" -disk "$d" -reboot="$rb" -key-file "$UNJAILER_KEY_FILE"
 EOF
   $SUDO chmod 755 /usr/local/bin/gemba-watchdog-heartbeat
   $SUDO tee /etc/systemd/system/gemba-heartbeat.service >/dev/null <<'EOF'
@@ -215,6 +222,24 @@ EOF
   if [ -n "$APPLICATION" ]; then $SUDO systemctl enable --now gemba-heartbeat.timer; else $SUDO systemctl disable --now gemba-heartbeat.timer 2>/dev/null || true; fi
 }
 
+# automatic security updates (no automatic reboot) and a cap on the system log
+machine_care() {
+  if command -v apt-get >/dev/null; then
+    dpkg -s unattended-upgrades >/dev/null 2>&1 || $SUDO apt-get install -y -qq unattended-upgrades >/dev/null
+    printf 'APT::Periodic::Update-Package-Lists "1";\nAPT::Periodic::Unattended-Upgrade "1";\n' | $SUDO tee /etc/apt/apt.conf.d/20auto-upgrades >/dev/null
+    # security updates only (the Ubuntu default origins); never reboot by itself — a reboot is the operator's call
+    printf '// written by setup-watchdog.sh\nUnattended-Upgrade::Automatic-Reboot "false";\n' | $SUDO tee /etc/apt/apt.conf.d/52gemba-no-auto-reboot >/dev/null
+    $SUDO systemctl enable --now unattended-upgrades apt-daily.timer apt-daily-upgrade.timer >/dev/null 2>&1 || true
+    echo "unattended-upgrades: on (security, no automatic reboot)"
+  else
+    echo "not an apt system: set up automatic security updates with your distribution's tool (e.g. dnf-automatic)"
+  fi
+  $SUDO install -d -m 0755 /etc/systemd/journald.conf.d
+  printf '# written by setup-watchdog.sh: the system log can never fill the disk\n[Journal]\nSystemMaxUse=300M\n' | $SUDO tee /etc/systemd/journald.conf.d/50-gemba.conf >/dev/null
+  $SUDO systemctl restart systemd-journald
+  echo "journald capped at 300M"
+}
+
 first_run() {
   $SUDO systemctl start gemba-auto-unjail.service
   $SUDO tail -n 3 /var/log/gemba-validator-auto.log 2>/dev/null || true
@@ -227,7 +252,8 @@ echo "  (log: $LOG)"
 step 15 "Checking the node"               ""          check_node
 step 45 "Building the unjail helper"      "1–3 min"   build_helper
 step 10 "Creating the key on this machine" ""         make_key
-step 25 "Installing the watchdog"         ""          install_watchdog
+step 20 "Installing the watchdog"         ""          install_watchdog
+step  5 "Security updates, log limit"     ""          machine_care
 step  5 "First check"                     ""          first_run
 
 ADDR=$(cat /var/lib/gemba/unjailer.address)
@@ -251,6 +277,7 @@ cat <<EOF
    on this machine ($KEY_FILE), it is never shown.
 
    heartbeat: $HB
+   machine:   automatic security updates (no automatic reboot); the app warns you about a full disk or a needed reboot
    rewards:   $( [ "$AUTO_CLAIM" = "on" ] && echo "paid out once a day to your payout address when at least $CLAIM_MIN_GMB GMB is pending" || echo "automatic payout off (AUTO_CLAIM=off)")
    watchdog log:  sudo tail -f /var/log/gemba-validator-auto.log
    show the address again:  cat /var/lib/gemba/unjailer.address
