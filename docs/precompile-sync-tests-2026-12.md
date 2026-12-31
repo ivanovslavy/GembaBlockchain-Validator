@@ -109,6 +109,61 @@ amount → shares → tokens with truncating integer division, in the pool's fav
 left the balance (EVM == bank) and §6 charged the full amount. This is standard SDK rounding, not an
 EVM⇄Cosmos desync. The checker now accepts exactly expected−1 wei and labels it.
 
+## Round 2 — the reviewer's next cases (31.12.2026)
+
+The reviewer asked for two more cases:
+1. a validator jailed or slashed in the same block you delegate;
+2. hitting the daily cap exactly at the boundary.
+
+Both were run against `a6d6849`, the binary the live testnet runs.
+
+### Jail / slash while delegating — [`jail-slash.sh`](../precompile-sync/jail-slash.sh) — devnet, **18 / 18 PASS**
+
+This is destructive (a validator gets jailed and slashed), so it runs on the devnet only.
+
+Setup:
+1. The probe holds a 10 GMB delegation to node3's validator.
+2. node3 is stopped.
+3. From then on the probe sends a 0.5 GMB delegation through the precompile in every block, until the validator is jailed and slashed, and for 5 blocks after.
+
+Result:
+- 22 delegations were sent: 16 landed before the slash block, **1 in the slash block (height 32)** and 5 after.
+- All 22 executed.
+- The validator was jailed and the 1% downtime slash applied. Its tokens/shares rate went from 1.000 to 0.990.
+
+Checks that held:
+- The §6 counter was charged exactly the sum: room 40 → 29 GMB for 22 × 0.5.
+- EVM balance == bank balance.
+- The probe's balance dropped by exactly the delegated sum, apart from dust rewards auto-withdrawn on re-delegation.
+- The delegation reads the same in EVM and Cosmos, and equals shares × the post-slash rate (truncated). The pre-slash part lost value; nothing was gained.
+- Total supply was unchanged. The slashed stake is redirected to the faucet (x/slashfunds), not minted or burned.
+- Undelegating the whole slashed delegation through the precompile works. The unbonding entry holds exactly its value.
+- `claimRewards` called by someone else for the probe is refused (delegator must be msg.sender).
+
+### The cap boundary
+
+- **Exact amount boundary:** already covered in round 1, on the devnet and live.
+  - The full remaining room fits.
+  - +1 wei is refused.
+  - 19 + 30 = 49 fits, then +1 is refused.
+  - On the live testnet the counter was measured to the wei before and after every tx.
+- **Time boundary:** [`chain/x/valgate/daybound_test.go`](../src/chain/x/valgate/daybound_test.go) pins down when the counter rolls over. It is keyed on the block time's **UTC** day (`unix / 86400`):
+  - 30 GMB spent at 21:00 UTC still counts at 22:30 UTC (local midnight in Bulgaria resets nothing).
+  - The last 20 fit at 23:59:59 UTC, and 1 wei more in that second is refused.
+  - At exactly 00:00:00 UTC the full 50 is back.
+  - A late charge on day N never leaks into day N+1.
+  - The precompile wrapper calls the same `CheckAndRecordDailyBond`, so this covers both paths.
+  - `go test ./x/valgate/...`: all daily-cap tests pass.
+
+### All suites against a6d6849 (devnet, 31.12.2026 15:50–15:55 UTC)
+
+| Suite | Result |
+|---|---|
+| `run.sh` | 54 / 54 |
+| `run-live.sh` | 51 / 51 |
+| `jail-slash.sh` | 18 / 18 |
+| `go test ./x/valgate/...` (incl. `TestDailyBondUTCDayBoundary`) | PASS |
+
 ## A footgun worth knowing (not a chain bug)
 
 The distribution precompile's `DecCoin` already returns `amount` as the **truncated integer in base

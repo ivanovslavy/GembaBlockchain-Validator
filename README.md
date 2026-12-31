@@ -109,6 +109,7 @@ nothing else.
 | [`contracts/test/validators`](contracts/test/validators/) (Foundry) | roles, every vault function, the treasury allowance and its closed inflow, the multisig delay and epoch, the pro-rata exit (fuzzed), reentrancy | **28/28** |
 | [`devnet/vault-e2e`](devnet/vault-e2e/) — real precompiles, 4-validator devnet | the patch is inert without the registry; unregistered contracts are refused; a revert, or a caught nested revert, after `createValidator` rolls the validator back; valgate limits apply; jail → the unjail-only key unjails; exit and forced exit pay GEMBA's share to the treasury and the operator's share to the operator | **32/32** ([log](devnet/vault-e2e/RESULT-2026-12-30-devnet.txt)) |
 | [`precompile-sync`](precompile-sync/) | see below | devnet **54/54** and **51/51**, live testnet **51/51** on `a6d6849` ([report](docs/precompile-sync-tests-2026-12.md), [live transcript](docs/precompile-sync-live-2026-12-31.txt)) |
+| reviewer's round 2 | delegations through the precompile while a validator is jailed and slashed (22, one in the slash block); the daily cap's UTC day boundary | `jail-slash.sh` (devnet) **18/18**; day-boundary unit test ([`daybound_test.go`](src/chain/x/valgate/daybound_test.go)) **PASS** |
 | static analysis | Slither (no real findings), Mythril (registry, multisig, factory, vault: clean) | |
 
 **precompile-sync** proves that the staking (`0x…0800`) and distribution (`0x…0801`) precompiles keep EVM and
