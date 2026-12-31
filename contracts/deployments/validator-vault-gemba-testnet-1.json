@@ -1,0 +1,29 @@
+{
+  "network": "gemba-testnet-1",
+  "evmChainId": 821207,
+  "deployedAt": "2026-12-31T06:05:06.894Z",
+  "gembad": "a6d6849",
+  "registry": "0xe22F5c43b43eeAE96Ca037Fc8c8Bb7482117Cfb0",
+  "registryDeployer": "0x0abD91660ed431421cbd5A6Ae6c6c1FBeE2ee7b1",
+  "adminMultisig": "0x6612ac8889425324D9De59262c16089D8eBb746E",
+  "adminDelaySeconds": 172800,
+  "enforcerMultisig": "0xD055e669C3d715f67dff40A7afC2041F85F84FC7",
+  "signers": [
+    "0x978E6695b13c5F0DD966731da6524AD501860778",
+    "0xE5c24F6f1A6Bb6a2646068c67e3ADa74F72367Ec",
+    "0x6Af2B06Df6b1C3ac7ACe453000a6759e685C4Dd4"
+  ],
+  "threshold": 2,
+  "treasury": "0x1D40abBE0e7dc5660FC39b50589d6eD4015616DA",
+  "treasuryAllowance": "30000 GMB / 7 days",
+  "funder": "0x5C549f7036f9dBCD95a136402adF9D28A8829A8c",
+  "factory": "0x0580fb89DA05ff6E093905322cF432E191167852",
+  "roles": {
+    "approver": "0xe429001A989B974597a1d7D5b5cc70D76959e842",
+    "rewarder": "0x0ceFe48B80E49d5cb9b05EB85ef3E3415fCA9d22",
+    "guardian": "0xa64A2BECB0b725671Daff700869B02d3B667c01E",
+    "enforcer": "0xD055e669C3d715f67dff40A7afC2041F85F84FC7"
+  },
+  "docsHash": "0xae8fdcdcc7d0192dc537d5d41910cd573a3db08407917d21b844334a2898cf4c",
+  "docsUri": "https://validator.gembachain.io/terms/manifest-v1.json"
+}

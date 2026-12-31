@@ -6,14 +6,4 @@ priv_validator_key.json
 priv_validator_state.json
 node_key.json
 *.log
-node_modules/
-.env
-.env.*
-!.env.example
-*.pem
-keyring*
-.claude/
-CLAUDE.md
-claude.md
-progress.md
-PROGRESS.md
+results/

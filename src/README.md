@@ -12,3 +12,10 @@ git archive HEAD chain | tar -x -C gemba-validator/src/
 # then publish the gemba-validator/ contents to the public validator repo
 ```
 Only git-tracked files are exported, so node data and keys are never bundled.
+
+**Which commit (2026-11-03):** the bundle must build the binary the LIVE chain runs, not HEAD —
+a joining validator on different consensus rules drops out on the first divergent transaction.
+It is exported from **`a6d6849`** (cosmos/evm v0.7.4 + four tracked patches (incl. the Validator Vault registry) + valgate fix = the
+live testnet binary since block 6 975 420, 2026-12-31): `git archive a6d6849 chain | tar -x -C gemba-validator/src/`.
+Until that halt-height upgrade it was `39daa6e`. A validator joining by replaying from genesis needs
+BOTH binaries — see `docs/runbooks/pruned-explorer-node-setup.md`.

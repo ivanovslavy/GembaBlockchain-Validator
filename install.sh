@@ -9,6 +9,10 @@
 # It installs dependencies + the pinned Go, BUILDS `gembad` from source (so the
 # binary matches THIS machine's glibc — no portability traps), installs the
 # bundled + sha256-verified genesis, wires the public seeds, installs a systemd
+# SIBLING: scripts/install-validator.sh in the main repo is the ONLINE variant of
+# this flow (fresh clone instead of the bundled src/chain snapshot). If you change
+# deps/build/init/service logic here, mirror it there.
+#
 # service and starts it. Re-run to update (git pull + rebuild + restart). It never
 # overwrites your keys or an existing genesis.
 #
@@ -17,8 +21,17 @@
 # =============================================================================
 set -euo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+# Network file selection: the package ships ONE network env as network.env (testnet
+# today; the mainnet package ships network.mainnet.env as network.env at the cutover).
+# Override with NETWORK_ENV=network.mainnet.env ./install.sh
+NETWORK_ENV="${NETWORK_ENV:-network.env}"
 # shellcheck disable=SC1091
-source "$HERE/network.env"
+source "$HERE/$NETWORK_ENV"
+# Ceremony blanks guard (mainnet template ships GENESIS_SHA256/SEEDS empty until the
+# genesis ceremony publishes them — refuse to install a node with unverifiable genesis
+# or no peers rather than guess):
+[ -n "${GENESIS_SHA256:-}" ] || { echo "FATAL: GENESIS_SHA256 is empty in $NETWORK_ENV — the genesis ceremony has not published it yet" >&2; exit 1; }
+[ -n "${SEEDS:-}" ] || { echo "FATAL: SEEDS is empty in $NETWORK_ENV — the genesis ceremony has not published the validator node-ids yet" >&2; exit 1; }
 
 MONIKER="${MONIKER:-gemba-node-$(hostname -s 2>/dev/null || echo node)}"
 HOME_DIR="${HOME_DIR:-$HOME/.gembad}"
@@ -78,8 +91,36 @@ configure() {
   log "configuring seeds / gas / pruning"
   local C="$HOME_DIR/config/config.toml" A="$HOME_DIR/config/app.toml"
   sed -i "s|^seeds = .*|seeds = \"$SEEDS\"|" "$C"
+  # A small network: a new node has no addresses, asks for more right away, and the backbone drops it with
+  # "sent next PEX request too soon" — it ends with 0 peers (found on the Pi, 2026-12-31). Dial the backbone
+  # as persistent peers and keep PEX off (PEX=true to re-enable once the network has many public nodes).
+  sed -i "s|^persistent_peers = .*|persistent_peers = \"$SEEDS\"|" "$C"
+  [ "${PEX:-false}" = "true" ] || sed -i "s|^pex = .*|pex = false|" "$C"
   sed -i "s|^minimum-gas-prices = .*|minimum-gas-prices = \"$MIN_GAS_PRICES\"|" "$A"
   sed -i "s|^pruning = .*|pruning = \"$PRUNING\"|" "$A"
+  # I4 disk-fill hardening (root cause of the 2026-07-15 .82/.83 crash): a pruned validator
+  # must BOUND what it retains, FROM FIRST START. keep-recent bounds STATE, min-retain-blocks
+  # bounds BLOCKS, tx_index=null drops the (unbounded) CometBFT tx index. Only for pruned
+  # profiles — the archive runs pruning="nothing" and keeps everything.
+  if [ "$PRUNING" = "custom" ]; then
+    sed -i "s|^pruning-keep-recent = .*|pruning-keep-recent = \"$PRUNING_KEEP_RECENT\"|" "$A"
+    sed -i "s|^pruning-interval = .*|pruning-interval = \"$PRUNING_INTERVAL\"|" "$A"
+    sed -i "s|^min-retain-blocks = .*|min-retain-blocks = $MIN_RETAIN_BLOCKS|" "$A"
+  fi
+  # CometBFT tx index off on validators/pruned nodes (archive + Blockscout Postgres own history)
+  [ "${TX_INDEX:-}" = "null" ] && sed -i "s|^indexer = .*|indexer = \"null\"|" "$C"
+  # cosmos/evm's EVM mempool REQUIRES the app-side mempool: with CometBFT's default "flood" gembad refuses to
+  # start ("EVM mempool enabled, but comet-bft has invalid config.toml:mempool.type") — found on the Pi, 2026-12-31
+  sed -i '/^\[mempool\]/,/^\[/ s|^type = .*|type = "app"|' "$C"
+  # Optional fast sync: STATESYNC_RPC=<CometBFT RPC with snapshots> — trust a block 2000 below the tip
+  if [ -n "${STATESYNC_RPC:-}" ]; then
+    local h th hash
+    h=$(curl -s --max-time 10 "$STATESYNC_RPC/block" | jq -r .result.block.header.height)
+    th=$((h - 2000)); hash=$(curl -s --max-time 10 "$STATESYNC_RPC/block?height=$th" | jq -r .result.block_id.hash)
+    [ -n "$hash" ] && [ "$hash" != "null" ] || die "state sync: cannot read block $th from $STATESYNC_RPC"
+    sed -i "/^\[statesync\]/,/^\[/ { s|^enable = .*|enable = true|; s|^rpc_servers = .*|rpc_servers = \"$STATESYNC_RPC,$STATESYNC_RPC\"|; s|^trust_height = .*|trust_height = $th|; s|^trust_hash = .*|trust_hash = \"$hash\"|; s|^trust_period = .*|trust_period = \"168h0m0s\"| }" "$C"
+    log "state sync on: trust height $th"
+  fi
 }
 
 service() {
@@ -94,6 +135,9 @@ Wants=network-online.target
 [Service]
 User=$SVC_USER
 Type=simple
+# gembad's root command builds a temporary app that reads upgrade info from a RELATIVE "data" dir: run it from
+# the node home, otherwise it panics under a read-only working directory (found on the Pi, 2026-12-31)
+WorkingDirectory=$HOME_DIR
 ExecStart=$START
 Restart=always
 RestartSec=5

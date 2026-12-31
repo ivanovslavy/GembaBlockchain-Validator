@@ -1,147 +1,150 @@
-# GembaBlockchain — Validator Node
+# GembaChain — run a validator
 
-**Run a node and become a validator on GembaBlockchain — in two commands.**
+**GembaChain** (GembaBlockchain) is Bulgaria's first Cosmos EVM L1: CometBFT proof of stake with instant finality
+and a full EVM (Solidity, MetaMask, Foundry, ethers/viem). This repository is the public way to run a node and
+become a validator on the **testnet** (`gemba-testnet-1`, EVM chain id `821207`). Testnet GMB has no market price.
+
+There are two ways to become a validator:
+
+| | **A. With your own GMB** | **B. With GMB lent by GEMBA — Validator Vault** |
+|---|---|---|
+| stake | your own ≥ 1 000 GMB | GEMBA lends 1 000–10 000 GMB, held in a contract that you control |
+| how | `create-validator` from your key | apply at **[validator.gembachain.io](https://validator.gembachain.io)**, then `vault.createValidator` |
+| approval | none (permissionless) | Gemba Verify, a 72-hour node check, an objective score |
+| rewards | yours | yours (paid straight to your payout address) |
+
+Both ways use the same node, installed the same way.
+
+## 1. Install the node
 
 ```bash
 git clone https://github.com/ivanovslavy/GembaBlockchain-Validator.git && cd GembaBlockchain-Validator
-./install.sh
+MONIKER=my-validator ./install.sh
 ```
 
-That's it. The installer sets up everything (dependencies, the Go toolchain, builds
-the node, the genesis, peers, a systemd service) and leaves you with a **syncing
-node**. When it's synced you fund a key and run one `create-validator` command.
+The installer builds `gembad` **from the bundled source** (`src/chain`, cosmos/evm v0.7.4 + the GembaChain modules
++ four tracked patches), so the binary matches your libc. It installs the sha256-checked `genesis.json` and
+dials the backbone as persistent peers. It sets the **light profile**:
 
----
+- about 3 days of state (`pruning = custom`) and about 3 days of blocks;
+- no transaction index;
+- `mempool.type = "app"` (required by the EVM mempool);
+- a systemd service.
 
-## What is GembaBlockchain?
+Requirements: Linux with systemd, x86_64 or arm64, 4 cores, 8 GB RAM, 100–200 GB SSD, inbound TCP 26656.
+A Raspberry Pi 5 works: GEMBA's own test validator runs on one.
 
-GembaBlockchain is a **public, decentralized, permissionless Proof‑of‑Stake L1** —
-Bulgaria's first blockchain — built for public institutions and organizations to
-deliver real services. Its native coin **Gemba (GMB)** is a **utility** coin
-(cheaper service access, workplace access, tickets, perks) — value comes from *use*,
-not speculation.
-
-| | |
-|---|---|
-| Consensus | CometBFT BFT PoS — instant finality (~2 s), no reorgs |
-| EVM | Full EVM (Solidity, MetaMask, Foundry, ethers/viem, JSON‑RPC) |
-| Cosmos chain‑id | `gemba-testnet-1` |
-| EVM chainId | `821207` |
-| Native coin | **GMB** (staking + gas), base denom `agmb` (18 decimals) |
-| Supply | fixed at genesis, **0% inflation** (validator rewards from a pre‑minted reserve) |
-| Validator entry | **permissionless** — bond ≥ the min self‑bond, no KYC, no approval |
-
-**Permissionless** means: anyone with enough GMB can validate. No operator approves
-you. This repo is the public, self‑contained way to join.
-
-> This is the **testnet** (`gemba-testnet-1`) — valueless tokens, for a real dress
-> rehearsal. Get test GMB from the faucet; never reuse mainnet keys here.
-
----
-
-## Requirements
-
-- Linux (Ubuntu/Debian or RHEL/Fedora), `sudo`
-- ~4 GB RAM and a few minutes for the first build
-- Inbound **TCP 26656** open (P2P)
-- The installer installs everything else (Go 1.25.9, git, jq, build tools)
-
-> **Why build from source?** The binary is compiled **on your machine**, so it links
-> against your system's libc — this eliminates the classic `GLIBC_x not found`
-> portability problem. No prebuilt-binary version matrix to worry about.
-
----
-
-## Step by step
-
-### 1. Install (gets you a synced node)
-```bash
-git clone https://github.com/ivanovslavy/GembaBlockchain-Validator.git && cd GembaBlockchain-Validator
-MONIKER=my-validator ./install.sh          # MONIKER is optional
-```
-The installer:
-1. installs OS deps + the pinned Go toolchain
-2. **builds `gembad` from the bundled node source** (`src/chain/`) → `/usr/local/bin/gembad`
-3. `gembad init`, installs the **bundled, sha256‑verified** `genesis.json`
-4. sets the public **seeds**, gas floor and pruning
-5. installs + starts the **`gembad`** systemd service
-6. prints sync status and the validator command
-
-Watch it sync:
 ```bash
 journalctl -u gembad -f
-curl -s localhost:26657/status | jq .result.sync_info     # wait for catching_up=false
+curl -s localhost:26657/status | jq .result.sync_info        # wait for catching_up=false
 ```
 
-### 2. Get a key + test GMB
-```bash
-gembad keys add validator            # creates an operator key (back up the mnemonic!)
-gembad keys show validator -a        # your cosmos1… address
-```
-Fund it from the **faucet** (link on the explorer) above the **1000 GMB** minimum
-self‑bond (§5.2).
+Fast sync: set `STATESYNC_RPC=<CometBFT RPC that serves snapshots>` before `./install.sh`, and the node starts
+from a recent snapshot instead of block 1.
 
-### 3. Become a validator (once `catching_up=false`)
+Set everything before the node becomes a validator. Never change `pruning` on a running validator. Keep
+`config/priv_validator_key.json` on **one** machine only, with an offline backup. Two machines signing with the
+same key means a double sign: 5% slashed and the validator is removed for ever.
+
+## 2A. Validator with your own GMB
+
 ```bash
+gembad keys add validator --home ~/.gembad                     # back up the mnemonic offline
 gembad tx staking create-validator \
   --amount 1000000000000000000000agmb \
-  --pubkey "$(gembad comet show-validator)" \
-  --moniker "my-validator" \
+  --pubkey "$(gembad comet show-validator --home ~/.gembad)" \
+  --moniker my-validator \
   --commission-rate 0.10 --commission-max-rate 0.20 --commission-max-change-rate 0.01 \
-  --min-self-delegation 1 \
-  --chain-id gemba-testnet-1 --from validator \
+  --min-self-delegation 1000000000000000000000 \
+  --chain-id gemba-testnet-1 --from validator --home ~/.gembad \
   --gas auto --gas-adjustment 1.3 --gas-prices 1000000000agmb
 ```
-Verify you're in the active set:
+
+The chain enforces (`x/valgate`):
+- a self-bond between 1 000 and 10 000 GMB at creation;
+- `min-self-delegation` ≥ 1 000 GMB;
+- at most +50 GMB of new stake per validator per day.
+
+## 2B. Validator through a Validator Vault
+
+Apply at [validator.gembachain.io](https://validator.gembachain.io). GEMBA's factory opens a **Validator Vault** for
+your wallet, and the vault itself becomes the validator operator. Its stake can only back your validator, and
+goes back to GEMBA's treasury when you stop. Rewards and commission are paid to your payout address. You can add
+your own GMB, change the payout address (3-day delay), set an unjail-only key for your watchdog, and leave
+whenever you want.
+
+Full guide: [`docs/VALIDATOR-GUIDE.md`](docs/VALIDATOR-GUIDE.md).
+
+| live on gemba-testnet-1 | address |
+|---|---|
+| ValidatorVaultRegistry (fixed address the node reads) | [`0xe22F5c43b43eeAE96Ca037Fc8c8Bb7482117Cfb0`](https://testnet.gembascan.io/address/0xe22F5c43b43eeAE96Ca037Fc8c8Bb7482117Cfb0) |
+| ValidatorVaultFactory | [`0x0580fb89DA05ff6E093905322cF432E191167852`](https://testnet.gembascan.io/address/0x0580fb89DA05ff6E093905322cF432E191167852) |
+| ValidatorTreasury | [`0x1D40abBE0e7dc5660FC39b50589d6eD4015616DA`](https://testnet.gembascan.io/address/0x1D40abBE0e7dc5660FC39b50589d6eD4015616DA) |
+| first vault validator (Raspberry Pi 5) | vault [`0x79Bf3068Aa6380FcC6c1C044c7a141C002CaED7E`](https://testnet.gembascan.io/address/0x79Bf3068Aa6380FcC6c1C044c7a141C002CaED7E) · `cosmosvaloper10xlnq692vwq0e3kpcpzv0g2pcqpv4mt7fqnpkh` |
+
+All addresses: [`contracts/deployments/`](contracts/deployments/).
+
+**Why the node needed a patch.** cosmos/evm refuses `createValidator`/`editValidator` from any caller that has code.
+[`src/chain/gembad/gembad-vault-registry.patch`](src/chain/gembad/gembad-vault-registry.patch) allows exactly one more
+kind of caller: a contract marked in the registry's storage slot 0, read from the EVM state. Without the registry
+the node behaves exactly like upstream. The testnet runs this build (`a6d6849`) since block 6 975 420
+(2026-12-31, coordinated halt-height upgrade, about 96 s of downtime).
+
+## 3. Keep it running — watchdog
+
+[`auto/`](auto/) holds the scripts the backbone validators run:
+- **watchdog:** detects a stuck node → restarts it → waits for sync → unjails;
+- **disk guard:** alerts before the disk fills up;
+- **chain-halt monitor:** alerts when the chain stops.
+
+For a vault validator, set `VAULT_ADDRESS` in `/etc/gemba/validator-auto.env`. The unjail then goes through
+`vault.unjail()`, signed by the unjail-only key ([`auto/vault-unjail`](auto/vault-unjail/)), and that key can do
+nothing else.
+
+## 4. Tests — what is proven, and how to reproduce it
+
+| suite | what it proves | result |
+|---|---|---|
+| [`contracts/test/validators`](contracts/test/validators/) (Foundry) | roles, every vault function, the treasury allowance and its closed inflow, the multisig delay and epoch, the pro-rata exit (fuzzed), reentrancy | **28/28** |
+| [`devnet/vault-e2e`](devnet/vault-e2e/) — real precompiles, 4-validator devnet | the patch is inert without the registry; unregistered contracts are refused; a revert, or a caught nested revert, after `createValidator` rolls the validator back; valgate limits apply; jail → the unjail-only key unjails; exit and forced exit pay GEMBA's share to the treasury and the operator's share to the operator | **32/32** ([log](devnet/vault-e2e/RESULT-2026-12-30-devnet.txt)) |
+| [`precompile-sync`](precompile-sync/) | see below | devnet **54/54** and **51/51**, live testnet **51/51** on `a6d6849` ([report](docs/precompile-sync-tests-2026-12.md), [live transcript](docs/precompile-sync-live-2026-12-31.txt)) |
+| static analysis | Slither (no real findings), Mythril (registry, multisig, factory, vault: clean) | |
+
+**precompile-sync** proves that the staking (`0x…0800`) and distribution (`0x…0801`) precompiles keep EVM and
+Cosmos state in sync. That includes the `x/valgate` daily bond-increase cap that wraps the staking precompile:
+- a delegation reverted with the whole tx, or inside a caught sub-call, leaves no delegation and no cap charge;
+- two delegations in one tx count cumulatively and roll back together;
+- undelegate + redelegate + claim in one tx pays rewards exactly once;
+- the EVM balance always equals the bank balance, and total supply never changes.
+
+`run-live.sh` measures the cap counter to the wei with `eth_call` instead of filling it. Every live check links
+its testnet.gembascan.io transaction.
+
 ```bash
-gembad q staking validator "$(gembad keys show validator --bech val -a)"
+# unit tests (Foundry; OpenZeppelin v5.1.0)
+cd contracts && forge install --no-git OpenZeppelin/openzeppelin-contracts@v5.1.0 foundry-rs/forge-std && forge test
+# a throwaway local devnet with the bundled node (build: src/chain/gembad/build-gembad.sh)
+PORT_OFFSET=1000 UNBONDING=120s BASE=~/.gembad-vault EVMD=/path/to/gembad bash devnet/up.sh
+bash precompile-sync/run.sh                       # see the header of the script for the variables
 ```
 
----
+The vault E2E deploys the registry at its fixed address, which requires the registry deployer's key (GEMBA
+holds it). Anyone else can run the unit tests and precompile-sync in full, and read the E2E log.
 
-## Operate
+**Bytecode.** The live contracts were compiled with solc 0.8.39, `evm_version = osaka`, optimizer 200 runs
+(`contracts/foundry.toml` reproduces it). None of them contains an Osaka-only opcode (no `CLZ`; the chain runs
+Prague). GembaScan's verifier does not offer `osaka` yet, so the contracts are not shown as verified there. To
+check them, build here and compare with `cast code <address>`.
 
-| Action | Command |
-|---|---|
-| Logs | `journalctl -u gembad -f` |
-| Restart | `sudo systemctl restart gembad` |
-| Stop | `sudo systemctl stop gembad` |
-| **Update** (pull + rebuild + restart) | `git pull && ./install.sh` |
-| Sync status | `curl -s localhost:26657/status \| jq .result.sync_info` |
-| Node id | `gembad comet show-node-id` |
-
-### Security (do this for a real validator)
-- **Protect your consensus key** — use a remote signer (`tmkms`) and a **sentry**
-  architecture so your validator's IP isn't exposed. See the project's
-  `docs/runbooks/validator-keys.md` and `node-setup.md`.
-- Back up `~/.gembad/config/priv_validator_key.json` and your operator mnemonic
-  **offline**. Losing the consensus key (and double‑signing with a restored copy)
-  gets you slashed/tombstoned.
-
----
-
-## Network parameters
+## Network
 
 | | |
 |---|---|
-| chain‑id / EVM chainId | `gemba-testnet-1` / `821207` |
-| genesis | bundled `genesis.json` (sha256 `2ee72507…bf3bf3c9`, verified by the installer) |
-| seeds | `13.140.139.82 / .83 / .84 : 26656` (in `network.env`) |
-| min self‑bond | 1000 GMB (§5.2) |
+| chain id | `gemba-testnet-1` · EVM `821207` |
 | explorer | https://testnet.gembascan.io |
+| EVM RPC | https://rpc1.gembascan.io |
+| validators | max 150 · self-bond 1 000–10 000 GMB at creation · +50 GMB per validator per day |
+| slashing | window 100 blocks · ≥ 50% signed · jail 10 min · downtime 1% · double sign 5% |
+| unbonding | 21 days |
 
-All of these live in **`network.env`** — the single config the installer reads.
-
----
-
-## Troubleshooting
-- **build OOM:** give the box ≥ 4 GB RAM (or add swap) and re‑run.
-- **stuck `catching_up=true`:** check TCP 26656 is open and the seeds are reachable
-  (`gembad comet show-node-id`; logs for peer dials).
-- **not entering the active set:** you must bond ≥ the min self‑bond and out‑rank the
-  set cap; being out‑ranked isn't a kick — bond more (§5.2).
-
----
-
-## License
-Apache‑2.0 (matches the GembaBlockchain / Cosmos EVM stack). See `LICENSE`.
+License: see [LICENSE](LICENSE). © GEMBA LTD.

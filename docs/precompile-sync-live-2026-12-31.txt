@@ -1,0 +1,89 @@
+live run  rpc=https://rpc1.gembascan.io  caller=0x75668436CFeb15EbE66262A33c7347aC16652b31  cap=50000000000000000000  UTC=01:12  supply=100000000000000000000000000
+probe=0xd116D3A15B6264fedbb9F49725020c7CB4A67f74 (cosmos16ytd8g2mvfj0akae7jtj2qsv0j62vlm5ju6lc6) deploy tx=0x672ea8b08868f499405f817efa02a77486c4519d2b3507049c0be4f40bc558e2
+
+== T1  delegate then revert the whole tx (V0) ==
+        room before: 49500000000000000000
+        tx 0xa3220936a0a1a2d37d1bfa1a5d36e5ff0e477378051bcc3a87b81564b3cd4244
+  PASS  T1a delegateThenRevert(0.4) tx status  (0)
+  PASS  T1a delegation (EVM view)  (0)
+  PASS  T1a delegation (Cosmos)  (0)
+  PASS  T1a balance unchanged  (58000000000000000000)
+  PASS  T1a balance EVM == bank  (58000000000000000000)
+  PASS  T1a §6 counter NOT charged (room unchanged)  (49500000000000000000)
+        tx 0x7061916a95471248227962271d676a7eac04bfbb1c0037fb201847970d0d1a8a
+  PASS  T1b delegateTo(0.5) tx status  (1)
+  PASS  T1b delegation (EVM view)  (500000000000000000)
+  PASS  T1b delegation (Cosmos)  (500000000000000000)
+  PASS  T1b §6 charged exactly 0.5  (49000000000000000000)
+  PASS  T1b balance EVM == bank  (57500000000000000000)
+
+== T5  undelegate + redelegate + claim in one tx (V0 -> V1): rewards paid once ==
+        room before: V0 49000000000000000000  V1 49950000000000000000
+        tx 0xa5d734ac250aa85152820ce3d45055becaeb8b901d551c96931029bcbd7a948d
+  PASS  T5 tx status  (1)
+        pending in-tx = 6256145563466 agmb, paid = 6256145563466 agmb
+  PASS  T5 rewards > 0 (meaningful)  (1)
+  PASS  T5 rewards paid exactly once (paid == pending)  (6256145563466)
+  PASS  T5 src delegation (EVM view)  (400000000000000000)
+  PASS  T5 src delegation (Cosmos)  (400000000000000000)
+  PASS  T5 dst delegation (EVM view)  (50000000000000000)
+  PASS  T5 dst delegation (Cosmos)  (50000000000000000)
+  PASS  T5 undelegate charges nothing on src  (49000000000000000000)
+  PASS  T5 redelegate charges dst exactly once (0.05)  (49900000000000000000)
+  PASS  T5 balance EVM == bank  (57500006256145563466)
+
+== T2  delegate in a reverted sub-call, caught; outer tx succeeds (V1) ==
+        room before: 49900000000000000000
+        tx 0x73240dfb15a6c82a6b0c761e91b7f598a7a173e6be8625788db5a1ca258aab42
+  PASS  T2 tx status  (1)
+  PASS  T2 inner call failed  (true)
+  PASS  T2 delegation (EVM view)  (50000000000000000)
+  PASS  T2 delegation (Cosmos)  (50000000000000000)
+  PASS  T2 in-tx balance unchanged  (57500006256145563466)
+  PASS  T2 balance unchanged  (57500006256145563466)
+  PASS  T2 balance EVM == bank  (57500006256145563466)
+  PASS  T2 §6 counter rolled back with the sub-call  (49900000000000000000)
+
+== T3  two delegates in one tx (V2) ==
+        room before: 49490000000000000000
+        tx 0xef5ef6300478482a41a4ba1f66243f6bd186977dcf69fd879c174ea00f55f184
+  PASS  T3a delegateTwice(0.2, room) -> second over cap -> whole tx refused  (0)
+  PASS  T3a delegation (EVM view)  (0)
+  PASS  T3a delegation (Cosmos)  (0)
+  PASS  T3a §6 nothing charged (first rolled back too)  (49490000000000000000)
+        tx 0x14ee53e889eba19a0dac2c06b6b456c78d8d2cb210029e9eabc88a6e375aae8c
+  PASS  T3b delegateTwice(0.2, 0.3) tx status  (1)
+  PASS  T3b delegation (EVM view)  (499999999999999999 = expected-1 wei: shares->tokens truncation)
+  PASS  T3b delegation (Cosmos)  (499999999999999999 = expected-1 wei: shares->tokens truncation)
+  PASS  T3b §6 both counted (0.5)  (48990000000000000000)
+  PASS  T3 balance EVM == bank  (57000006256145563466)
+
+== T4  first delegate kept, second (over cap) caught (V3) ==
+        room before: 49700000000000000000
+        tx 0xe15b3a72dc2e3b51b1c3cf450a37063a9870a3111ffe0541b16bcaf5483e5f46
+  PASS  T4 tx status  (1)
+  PASS  T4 second call failed  (true)
+  PASS  T4 delegation (EVM view)  (300000000000000000)
+  PASS  T4 delegation (Cosmos)  (300000000000000000)
+  PASS  T4 §6 only the first charged (0.3)  (49400000000000000000)
+  PASS  T4 balance EVM == bank  (56700006256145563466)
+
+== cleanup: unbond everything the probe delegated (returns to the probe after unbonding_time) ==
+  undelegate V0 400000000000000000 -> status 1 tx 0x35f2d530b6790fef15aeda6a3a7071fde837d3f8212e562a62e5c74fd1983d56
+  undelegate V1 50000000000000000 -> status 1 tx 0xa4775c2b92935cba05a238d42cf597fae8539906daec04f065fb148b8344c22f
+  undelegate V2 499999999999999999 -> status 1 tx 0x8f03577f2a9ea6d65981e937163a6ac36be66951c2794c5beae50337e916a21c
+  undelegate V3 300000000000000000 -> status 1 tx 0x331eea4a5ece65402074d353a263d6084c7e23f114b6c08a13e15ae06ecb3754
+
+== T6  delegate then spend the whole balance in the same tx (V2, 0.01) ==
+        tx 0x184418f0c510902d6063c3d0842d6d7ae8bb32fb6c7678767b464130c5288447
+  PASS  T6 tx status  (1)
+  PASS  T6 in-tx balance already debited  (56690026645130974044)
+  PASS  T6 probe balance after sweep (EVM)  (0)
+  PASS  T6 probe balance after sweep (bank)  (0)
+  PASS  T6 delegation (EVM view)  (10000000000000000)
+  PASS  T6 delegation (Cosmos)  (10000000000000000)
+
+== global ==
+  PASS  total supply unchanged (no mint, no burn)  (100000000000000000000000000)
+
+RESULT: 51 passed, 0 failed   probe=0xd116D3A15B6264fedbb9F49725020c7CB4A67f74

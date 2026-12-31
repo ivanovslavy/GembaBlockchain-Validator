@@ -1,0 +1,34 @@
+PASS  T-INERT  unregistered contract createValidator refused (no registry yet)  — mined-revert=true; reason: execution reverted: "this method can only be called directly to the precompile, not from a smart contract"
+PASS  T-INERT  registry address has no code yet
+PASS  T-DEPLOY REGISTRY_DEPLOYER is at nonce 0
+PASS  T-DEPLOY registry at the fixed address the node reads  — 0xe22F5c43b43eeAE96Ca037Fc8c8Bb7482117Cfb0
+PASS  T-DEPLOY wiring through the 2-of-3 multisig
+PASS  T-DEPLOY treasury funded only through the funder
+PASS  T-DEPLOY treasury refuses a plain transfer from anyone else  — refused before inclusion: execution reverted (unknown custom error)
+PASS  T-OTHER  unregistered contract still refused with the registry live  — true
+PASS  T-OPEN   vault funded 1000, registered, treasury −1000, factory 0
+PASS  T-FORCED bank send forced 1 GMB into the vault
+PASS  T-REVERT whole tx reverts after createValidator → no validator, stake still in the vault  — mined-revert=true rest=404
+PASS  T-REVERT nested frame reverts inside a successful tx → no validator, balance intact  — rest=404
+PASS  T-REVERT afterwards the same vault creates its validator normally  — tokens 2000.0
+PASS  T-CREATE acceptance signed by someone else is refused
+PASS  T-CREATE validator exists, operator = the vault, self-bond exactly 1000 (forced 1 GMB not staked)  — BOND_STATUS_BONDED tokens 1000.0
+PASS  T-CREATE rewards go to the payout address
+PASS  T-EDIT   moniker changed by the vault
+PASS  T-VALGATE addOwnStake 50 on creation day (recorded)  — accepted
+PASS  T-VALGATE one more wei the same day is refused (cap 50/day)  — true
+PASS  T-BONUS  payBonus 50 on the creation day (recorded)  — accepted tokens=2050.0
+PASS  T-BONUS  factory ends with 0
+PASS  T-REWARDS claimRewards pays the payout address only  — payout +0.003380287105312345 GMB
+PASS  T-JAIL   validator without a node is jailed for downtime
+PASS  T-UNJAIL the unjailer key unjails through the vault  — tokens 1039.5 (slashed -39.5)
+PASS  T-UNJAIL the unjailer can do nothing else
+PASS  T-EXIT   status Exiting, completion ≈ now + 120 s  — completion 2026-12-30T23:07:38.000Z
+PASS  T-FORCE  multisig forced vault2 out
+PASS  T-EXIT   reclaim splits pro rata: GEMBA share → treasury, own share kept for the operator, factory 0, deregistered  — came back 1040.5 → GEMBA 990.95238095238095238 / own 49.54761904761904762 (principal 1000.0 / 50.0)
+PASS  T-EXIT   operator withdraws exactly his share
+PASS  T-FORCE  reclaim of the forced vault → treasury  — returned 2029.5 GMB
+PASS  INV      factory and funder hold 0
+PASS  INV      operator can open a new vault after closing
+
+32/32 passed

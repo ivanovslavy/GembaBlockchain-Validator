@@ -1,0 +1,74 @@
+diff --git a/precompiles/staking/gemba_vault.go b/precompiles/staking/gemba_vault.go
+new file mode 100644
+index 0000000..512ecf1
+--- /dev/null
++++ b/precompiles/staking/gemba_vault.go
+@@ -0,0 +1,42 @@
++package staking
++
++// GEMBA (2026-12-31): Validator Vaults.
++//
++// Upstream refuses createValidator / editValidator from any caller that has code, unless it is an
++// EIP-7702 delegated account. GembaBlockchain lets external operators run a validator whose stake is
++// GMB lent by GEMBA and held in a ValidatorVault contract, so the vault itself must be the validator
++// operator. This patch allows exactly ONE more kind of caller: a contract registered in the
++// ValidatorVaultRegistry. Every other contract is still refused, and the EOA / 7702 paths are
++// byte-for-byte unchanged.
++//
++// The registry is a plain EVM contract. It is deployed by a dedicated key's first transaction
++// (nonce 0), so its address is fixed and identical on every chain; until it is deployed there is no
++// code at that address, nothing is registered, and this patch changes no behaviour at all. Its
++// storage slot 0 is `mapping(address => bool) isVault` (Solidity layout: the value for `a` lives at
++// keccak256(abi.encode(a, uint256(0)))). Only the vault factory registers vaults; the registry's
++// governor (a 2-of-3 multisig behind a timelock) only chooses the factory.
++//
++// Reading the slot through the StateDB is deterministic (same block state on every node) and does
++// not touch the Cosmos store, so it cannot make nodes disagree.
++
++import (
++	"github.com/ethereum/go-ethereum/common"
++	"github.com/ethereum/go-ethereum/core/vm"
++	"github.com/ethereum/go-ethereum/crypto"
++)
++
++// GembaValidatorVaultRegistry is the ValidatorVaultRegistry address (CREATE by
++// 0x0abD91660ed431421cbd5A6Ae6c6c1FBeE2ee7b1 with nonce 0).
++var GembaValidatorVaultRegistry = common.HexToAddress("0xe22F5c43b43eeAE96Ca037Fc8c8Bb7482117Cfb0")
++
++// gembaIsRegisteredVault reports whether `caller` is marked in the registry's isVault mapping.
++func gembaIsRegisteredVault(stateDB vm.StateDB, caller common.Address) bool {
++	if len(stateDB.GetCode(GembaValidatorVaultRegistry)) == 0 {
++		return false
++	}
++	// keccak256(abi.encode(caller, uint256(0))): 32-byte left-padded address ++ 32-byte slot index 0
++	var buf [64]byte
++	copy(buf[12:32], caller.Bytes())
++	slot := common.BytesToHash(crypto.Keccak256(buf[:]))
++	return stateDB.GetState(GembaValidatorVaultRegistry, slot) != (common.Hash{})
++}
+diff --git a/precompiles/staking/tx.go b/precompiles/staking/tx.go
+index 6ab7996..771b96e 100644
+--- a/precompiles/staking/tx.go
++++ b/precompiles/staking/tx.go
+@@ -65,8 +65,8 @@ func (p Precompile) CreateValidator(
+ 	// unless they are EIP-7702 delegated accounts
+ 	code := stateDB.GetCode(msgSender)
+ 	_, delegated := ethtypes.ParseDelegation(code)
+-	if len(code) > 0 && !delegated {
+-		// call by contract method
++	if len(code) > 0 && !delegated && !gembaIsRegisteredVault(stateDB, msgSender) {
++		// call by contract method (GEMBA: registered Validator Vaults excepted, see gemba_vault.go)
+ 		return nil, errors.New(ErrCannotCallFromContract)
+ 	}
+ 
+@@ -117,8 +117,8 @@ func (p Precompile) EditValidator(
+ 	// unless they are EIP-7702 delegated accounts
+ 	code := stateDB.GetCode(msgSender)
+ 	_, delegated := ethtypes.ParseDelegation(code)
+-	if len(code) > 0 && !delegated {
+-		// call by contract method
++	if len(code) > 0 && !delegated && !gembaIsRegisteredVault(stateDB, msgSender) {
++		// call by contract method (GEMBA: registered Validator Vaults excepted, see gemba_vault.go)
+ 		return nil, errors.New(ErrCannotCallFromContract)
+ 	}
+ 

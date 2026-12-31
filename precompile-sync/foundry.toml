@@ -1,0 +1,11 @@
+# Standalone build for the precompile probe (the probe only makes sense against a real gembad node:
+# forge's in-process EVM has no 0x…0800/0x…0801 precompiles, so there is no `forge test` here).
+[profile.default]
+src = "."
+out = "out"
+cache_path = "cache"
+libs = []
+solc_version = "0.8.24"
+evm_version = "shanghai"
+optimizer = true
+optimizer_runs = 200
