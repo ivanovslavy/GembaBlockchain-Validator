@@ -146,7 +146,7 @@ const sig = await signer.signTypedData(domain, types, { docsHash: await factory.
 `docsHash` is `keccak256` of the terms manifest published at `factory.docsUri()`, which lists every document
 with its sha256. Smart-contract wallets sign through ERC-1271.
 
-The contracts are compiled with solc 0.8.39 (`evm_version osaka`, no Osaka-only opcode in them). GembaScan's verifier doesn't support `osaka` yet: compare a local build with `cast code` instead.
+The contracts are verified on GembaScan (solc 0.8.39, `evm_version osaka`; they contain no Osaka-only opcode).
 
 ### Create the validator (ethers v6)
 

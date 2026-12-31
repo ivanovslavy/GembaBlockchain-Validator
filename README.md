@@ -131,10 +131,9 @@ bash precompile-sync/run.sh                       # see the header of the script
 The vault E2E deploys the registry at its fixed address, which requires the registry deployer's key (GEMBA
 holds it). Anyone else can run the unit tests and precompile-sync in full, and read the E2E log.
 
-**Bytecode.** The live contracts were compiled with solc 0.8.39, `evm_version = osaka`, optimizer 200 runs
-(`contracts/foundry.toml` reproduces it). None of them contains an Osaka-only opcode (no `CLZ`; the chain runs
-Prague). GembaScan's verifier does not offer `osaka` yet, so the contracts are not shown as verified there. To
-check them, build here and compare with `cast code <address>`.
+**Verified source.** All seven live contracts are verified on GembaScan (solc 0.8.39, `evm_version = osaka`,
+optimizer 200 runs; `contracts/foundry.toml` reproduces the bytecode). None of them contains an Osaka-only
+opcode (no `CLZ`; the chain runs Prague).
 
 ## Network
 
