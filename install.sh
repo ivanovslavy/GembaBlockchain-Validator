@@ -41,6 +41,39 @@ SRC="$HERE/src/chain"                      # bundled node source (self-contained
 BIN=/usr/local/bin/gembad
 
 log()  { printf '\033[1;32m>> %s\033[0m\n' "$*"; }
+# ---- friendly progress: one line per step, overall %, elapsed time; everything else goes to $LOG -------------
+LOG="${LOG:-$HOME/gembad-install.log}"
+VERBOSE="${VERBOSE:-0}"          # VERBOSE=1 ./install.sh → the full output on screen, as before
+DONE_PCT=0
+export PATH="/usr/local/go/bin:$PATH"   # steps run in subshells: set what later steps need up front
+step() { # step <weight %> <label> <usually …|""> <function>
+  local w=$1 label=$2 typ=$3 fn=$4
+  if [ "$VERBOSE" = "1" ]; then log "$label"; "$fn"; DONE_PCT=$((DONE_PCT + w)); return; fi
+  local t0 el rc pid i=0 spin='|/-\'
+  t0=$(date +%s)
+  ( "$fn" ) >>"$LOG" 2>&1 &
+  pid=$!
+  while kill -0 "$pid" 2>/dev/null; do
+    el=$(( $(date +%s) - t0 ))
+    printf '\r  [%3d%%] %-40s %s %2d:%02d%s\033[K' "$DONE_PCT" "$label" "${spin:i++%4:1}" $((el / 60)) $((el % 60)) "${typ:+  (usually $typ)}"
+    sleep 1
+  done
+  wait "$pid"; rc=$?
+  el=$(( $(date +%s) - t0 ))
+  if [ "$rc" -ne 0 ]; then
+    printf '\r  [%3d%%] %-40s \033[1;31m✗\033[0m %2d:%02d\033[K\n\n' "$DONE_PCT" "$label" $((el / 60)) $((el % 60))
+    echo "---- last lines of $LOG ----"; tail -n 25 "$LOG"; echo "----"
+    die "\"$label\" failed — the full log is $LOG (re-run with VERBOSE=1 to watch it live)"
+  fi
+  DONE_PCT=$((DONE_PCT + w))
+  printf '\r  [%3d%%] %-40s \033[1;32m✓\033[0m %2d:%02d\033[K\n' "$DONE_PCT" "$label" $((el / 60)) $((el % 60))
+}
+sudo_upfront() {   # ask for the sudo password ONCE, visibly, then keep it fresh while the steps run
+  [ -z "$SUDO" ] && return
+  echo "  The installer needs sudo for system packages, the binary and the service."
+  sudo -v || die "sudo is required"
+  ( while true; do sudo -n true 2>/dev/null; sleep 50; kill -0 "$$" 2>/dev/null || exit; done ) &
+}
 warn() { printf '\033[1;33m!! %s\033[0m\n' "$*"; }
 die()  { printf '\033[1;31mFATAL: %s\033[0m\n' "$*" >&2; exit 1; }
 SUDO=""; [ "$(id -u)" -ne 0 ] && SUDO="sudo"
@@ -73,7 +106,8 @@ build() {
   # with "disk quota exceeded" (found on a fresh 26.04 VM, 2026-12-31).
   local W="${BUILD_WORK:-$HOME/.cache/gemba-build}"
   mkdir -p "$W/tmp"
-  GOTMPDIR="$W/tmp" BUILD_DIR="$W/evm" OUT="$W/gembad.new" bash "$SRC/gembad/build-gembad.sh"
+  GOTMPDIR="$W/tmp" BUILD_DIR="$W/evm" OUT="$W/gembad.new" \
+    GEMBAD_VERSION="${NODE_SOURCE_COMMIT:-}" GEMBAD_COMMIT="${NODE_SOURCE_COMMIT:-}" bash "$SRC/gembad/build-gembad.sh"
   $SUDO install -m 0755 "$W/gembad.new" "$BIN" && rm -rf "$W/gembad.new" "$W/evm" "$W/tmp"
   log "installed $($BIN version 2>/dev/null || echo gembad)"
 }
@@ -218,5 +252,17 @@ status() {
 EOF
 }
 
-log "GembaBlockchain validator installer — $NETWORK (moniker=$MONIKER)"
-deps; go_toolchain; build; init_node; genesis; configure; snapshot; service; status
+echo
+printf '\033[1mGembaChain node installer\033[0m — %s · moniker %s · log %s\n\n' "$NETWORK" "$MONIKER" "$LOG"
+: > "$LOG"
+sudo_upfront
+step 5  "Installing system packages"            "1–2 min"   deps
+step 5  "Installing Go $GO_VERSION"              "1 min"     go_toolchain
+step 55 "Building the node from source"         "10–15 min" build
+step 2  "Initialising the node"                 ""          init_node
+step 2  "Installing the genesis (sha256 check)" ""          genesis
+step 1  "Configuring (light profile)"           ""          configure
+step 25 "Fast start from the latest snapshot"   "2–5 min"   snapshot
+step 5  "Starting the service"                  ""          service
+echo
+status
