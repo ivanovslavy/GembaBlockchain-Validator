@@ -48,7 +48,7 @@ behaviour. Every other address keeps working exactly as before.
 | Network | stable, 20 Mbit/s, inbound TCP 26656 | wired, public IP |
 | OS | Linux with systemd (Ubuntu 24.04+, Debian 12+) | |
 
-A **Raspberry Pi 5** (8 GB, NVMe or a fast SD card) works. GEMBA's own test validator runs on one.
+A **Raspberry Pi 5** (8 GB, NVMe or a fast SD card) works.
 
 ## 3. Install the node
 

@@ -32,7 +32,7 @@ dials the backbone as persistent peers. It sets the **light profile**:
 - a systemd service.
 
 Requirements: Linux with systemd, x86_64 or arm64, 4 cores, 8 GB RAM, 100–200 GB SSD, inbound TCP 26656.
-A Raspberry Pi 5 works: GEMBA's own test validator runs on one.
+A Raspberry Pi 5 (8 GB, NVMe) works.
 
 ```bash
 journalctl -u gembad -f
@@ -80,7 +80,6 @@ Full guide: [`docs/VALIDATOR-GUIDE.md`](docs/VALIDATOR-GUIDE.md).
 | ValidatorVaultRegistry (fixed address the node reads) | [`0xe22F5c43b43eeAE96Ca037Fc8c8Bb7482117Cfb0`](https://testnet.gembascan.io/address/0xe22F5c43b43eeAE96Ca037Fc8c8Bb7482117Cfb0) |
 | ValidatorVaultFactory | [`0x0580fb89DA05ff6E093905322cF432E191167852`](https://testnet.gembascan.io/address/0x0580fb89DA05ff6E093905322cF432E191167852) |
 | ValidatorTreasury | [`0x1D40abBE0e7dc5660FC39b50589d6eD4015616DA`](https://testnet.gembascan.io/address/0x1D40abBE0e7dc5660FC39b50589d6eD4015616DA) |
-| first vault validator (Raspberry Pi 5) | vault [`0x79Bf3068Aa6380FcC6c1C044c7a141C002CaED7E`](https://testnet.gembascan.io/address/0x79Bf3068Aa6380FcC6c1C044c7a141C002CaED7E) · `cosmosvaloper10xlnq692vwq0e3kpcpzv0g2pcqpv4mt7fqnpkh` |
 
 All addresses: [`contracts/deployments/`](contracts/deployments/).
 
