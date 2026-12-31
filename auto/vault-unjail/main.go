@@ -18,6 +18,11 @@
 //	    signs "gemba-validator-heartbeat:<application>:<unix time>:<height>" (EIP-191) and posts it: the app shows
 //	    that the watchdog is alive. Nothing is sent on chain, it costs no gas.
 //
+//	gemba-vault-unjail -claim -vault 0x… -key-file … [-claim-min 10] [-gas-reserve 0.1]
+//	    pays the vault's rewards out with claimRewards() — they always go to the operator's payout address, nobody
+//	    else can receive them. Only when at least -claim-min GMB is pending, and only if the key keeps at least
+//	    -gas-reserve GMB afterwards (unjailing matters more than paying out). Prints "skip: …" otherwise.
+//
 // The private key is never printed, in any mode.
 package main
 
@@ -39,14 +44,104 @@ import (
 	"time"
 
 	ethereum "github.com/ethereum/go-ethereum"
+	"github.com/ethereum/go-ethereum/accounts/abi"
 	"github.com/ethereum/go-ethereum/common"
 	"github.com/ethereum/go-ethereum/core/types"
 	"github.com/ethereum/go-ethereum/crypto"
 	"github.com/ethereum/go-ethereum/ethclient"
 )
 
-// bytes4(keccak256("unjail()"))
-var unjailSelector = crypto.Keccak256([]byte("unjail()"))[:4]
+// bytes4(keccak256("unjail()")), bytes4(keccak256("claimRewards()"))
+var (
+	unjailSelector = crypto.Keccak256([]byte("unjail()"))[:4]
+	claimSelector  = crypto.Keccak256([]byte("claimRewards()"))[:4]
+)
+
+var distribution = common.HexToAddress("0x0000000000000000000000000000000000000801")
+
+const readABI = `[
+ {"type":"function","name":"validatorAddress","stateMutability":"view","inputs":[],"outputs":[{"name":"","type":"string"}]},
+ {"type":"function","name":"delegationTotalRewards","stateMutability":"view","inputs":[{"name":"delegatorAddress","type":"address"}],
+  "outputs":[{"name":"rewards","type":"tuple[]","components":[{"name":"validatorAddress","type":"string"},
+    {"name":"reward","type":"tuple[]","components":[{"name":"denom","type":"string"},{"name":"amount","type":"uint256"},{"name":"precision","type":"uint8"}]}]},
+   {"name":"total","type":"tuple[]","components":[{"name":"denom","type":"string"},{"name":"amount","type":"uint256"},{"name":"precision","type":"uint8"}]}]},
+ {"type":"function","name":"validatorCommission","stateMutability":"view","inputs":[{"name":"validatorAddress","type":"string"}],
+  "outputs":[{"name":"commission","type":"tuple[]","components":[{"name":"denom","type":"string"},{"name":"amount","type":"uint256"},{"name":"precision","type":"uint8"}]}]}
+]`
+
+type decCoin struct {
+	Denom     string
+	Amount    *big.Int
+	Precision uint8
+}
+
+func agmb(coins []decCoin) *big.Int {
+	t := new(big.Int)
+	for _, c := range coins {
+		if c.Denom == "agmb" && c.Amount != nil {
+			t.Add(t, c.Amount) // the amount is already in agmb; precision only says how many fraction digits were cut
+		}
+	}
+	return t
+}
+
+// pendingRewards: what claimRewards() would pay out now (the vault's delegation rewards + the validator's commission)
+func pendingRewards(ctx context.Context, c *ethclient.Client, vault common.Address) (*big.Int, error) {
+	a, err := abi.JSON(strings.NewReader(readABI))
+	if err != nil {
+		return nil, err
+	}
+	call := func(to common.Address, method string, args ...any) ([]byte, error) {
+		data, err := a.Pack(method, args...)
+		if err != nil {
+			return nil, err
+		}
+		return c.CallContract(ctx, ethereum.CallMsg{To: &to, Data: data}, nil)
+	}
+	var out struct {
+		Rewards []struct {
+			ValidatorAddress string
+			Reward           []decCoin
+		}
+		Total []decCoin
+	}
+	raw, err := call(distribution, "delegationTotalRewards", vault)
+	if err != nil {
+		return nil, fmt.Errorf("rewards: %w", err)
+	}
+	if err := a.UnpackIntoInterface(&out, "delegationTotalRewards", raw); err != nil {
+		return nil, fmt.Errorf("rewards: %w", err)
+	}
+	total := agmb(out.Total)
+	raw, err = call(vault, "validatorAddress")
+	if err != nil {
+		return nil, fmt.Errorf("validator address: %w", err)
+	}
+	var val string
+	if err := a.UnpackIntoInterface(&val, "validatorAddress", raw); err != nil {
+		return nil, err
+	}
+	if val != "" {
+		var com struct{ Commission []decCoin }
+		if raw, err = call(distribution, "validatorCommission", val); err == nil && a.UnpackIntoInterface(&com, "validatorCommission", raw) == nil {
+			total.Add(total, agmb(com.Commission))
+		}
+	}
+	return total, nil
+}
+
+func gmbToWei(s string) *big.Int {
+	f, ok := new(big.Float).SetPrec(256).SetString(s)
+	if !ok || f.Sign() < 0 {
+		die(1, "bad GMB amount %q", s)
+	}
+	w, _ := new(big.Float).Mul(f, big.NewFloat(1e18)).Int(nil)
+	return w
+}
+
+func fmtGMB(w *big.Int) string {
+	return new(big.Float).Quo(new(big.Float).SetInt(w), big.NewFloat(1e18)).Text('f', 4)
+}
 
 func die(code int, f string, a ...any) {
 	fmt.Fprintf(os.Stderr, "gemba-vault-unjail: "+f+"\n", a...)
@@ -135,6 +230,9 @@ func main() {
 	api := flag.String("api", "https://validator.gembachain.io", "validator app, for -heartbeat")
 	application := flag.String("application", "", "application id (va_…), for -heartbeat")
 	height := flag.Uint64("height", 0, "the node's current block height, for -heartbeat")
+	claim := flag.Bool("claim", false, "pay the vault's rewards out (claimRewards) to the operator's payout address")
+	claimMin := flag.String("claim-min", "10", "with -claim: only when at least this many GMB are pending")
+	reserve := flag.String("gas-reserve", "0.1", "with -claim: keep at least this many GMB on the key for unjails")
 	vaultHex := flag.String("vault", "", "ValidatorVault address")
 	keyFile := flag.String("key-file", "", "file with the unjailer private key (0600)")
 	dry := flag.Bool("dry-run", false, "only simulate (eth_call), send nothing")
@@ -177,12 +275,29 @@ func main() {
 	if err != nil {
 		die(2, "chain id: %v", err)
 	}
-	msg := ethereum.CallMsg{From: from, To: &vault, Data: unjailSelector}
+	data, what := unjailSelector, "unjail"
+	var pending *big.Int
+	if *claim {
+		data, what = claimSelector, "claimRewards"
+		p, err := pendingRewards(ctx, c, vault)
+		if err != nil {
+			die(2, "read pending rewards: %v", err)
+		}
+		pending = p
+		if pending.Cmp(gmbToWei(*claimMin)) < 0 {
+			fmt.Printf("skip: %s GMB pending, below %s GMB\n", fmtGMB(pending), *claimMin)
+			return
+		}
+	}
+	msg := ethereum.CallMsg{From: from, To: &vault, Data: data}
 	if _, err := c.CallContract(ctx, msg, nil); err != nil {
+		if *claim {
+			die(2, "simulation refused (is the vault active?): %v", err)
+		}
 		die(2, "simulation refused (not jailed yet, jail time not over, or not the unjailer): %v", err)
 	}
 	if *dry {
-		fmt.Println("dry-run ok: unjail() would succeed")
+		fmt.Printf("dry-run ok: %s() would succeed\n", what)
 		return
 	}
 	gas, err := c.EstimateGas(ctx, msg)
@@ -202,8 +317,19 @@ func main() {
 		die(2, "head: %v", err)
 	}
 	feeCap := new(big.Int).Add(new(big.Int).Mul(head.BaseFee, big.NewInt(2)), tip)
+	if *claim { // unjailing matters more than paying out: keep the reserve on the key
+		bal, err := c.BalanceAt(ctx, from, nil)
+		if err != nil {
+			die(2, "balance: %v", err)
+		}
+		maxCost := new(big.Int).Mul(new(big.Int).SetUint64(gas*13/10), feeCap)
+		if new(big.Int).Sub(bal, maxCost).Cmp(gmbToWei(*reserve)) < 0 {
+			fmt.Printf("skip: the key has %s GMB; paying out would leave less than the %s GMB kept for unjails — send it some GMB\n", fmtGMB(bal), *reserve)
+			return
+		}
+	}
 	tx := types.NewTx(&types.DynamicFeeTx{ChainID: chainID, Nonce: nonce, GasTipCap: tip, GasFeeCap: feeCap,
-		Gas: gas * 13 / 10, To: &vault, Data: unjailSelector})
+		Gas: gas * 13 / 10, To: &vault, Data: data})
 	signed, err := types.SignTx(tx, types.LatestSignerForChainID(chainID), key)
 	if err != nil {
 		die(2, "sign: %v", err)
@@ -215,9 +341,13 @@ func main() {
 		r, err := c.TransactionReceipt(ctx, signed.Hash())
 		if err == nil {
 			if r.Status != types.ReceiptStatusSuccessful {
-				die(3, "unjail tx %s reverted", signed.Hash())
+				die(3, "%s tx %s reverted", what, signed.Hash())
 			}
-			fmt.Printf("unjailed: tx %s block %d\n", signed.Hash(), r.BlockNumber)
+			if *claim {
+				fmt.Printf("paid out about %s GMB to the payout address: tx %s block %d\n", fmtGMB(pending), signed.Hash(), r.BlockNumber)
+			} else {
+				fmt.Printf("unjailed: tx %s block %d\n", signed.Hash(), r.BlockNumber)
+			}
 			return
 		}
 		select {

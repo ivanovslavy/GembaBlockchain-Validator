@@ -12,13 +12,16 @@
 #   4. installs the watchdog (auto/auto-unjail.sh): every 5 minutes it checks the node, restarts it if it is
 #      stuck, waits until it is synced and, if the validator is jailed, sends vault.unjail() with that key;
 #   5. with an application id, also sends a signed heartbeat every 5 minutes to validator.gembachain.io, so the
-#      app can show that the automation is alive (off chain, no gas).
+#      app can show that the automation is alive (off chain, no gas);
+#   6. pays your rewards out once a day (claimRewards — they always go to YOUR payout address) when at least
+#      CLAIM_MIN_GMB (default 10) is pending, keeping CLAIM_RESERVE_GMB (default 0.1) on the key for unjails.
+#      AUTO_CLAIM=off ./setup-watchdog.sh … switches it off; CLAIM_MIN_GMB=25 ./setup-watchdog.sh … changes it.
 #
 # Then, in the app: paste the address, allow it in your vault, and send it a little GMB for gas (0.5 GMB is
 # about 50 unjails). That address can do NOTHING except unjail your validator.
 #
 # Re-running is safe: the key is kept (same address), the services are updated.
-# Remove: sudo systemctl disable --now gemba-auto-unjail.timer gemba-heartbeat.timer
+# Remove: sudo systemctl disable --now gemba-auto-unjail.timer gemba-heartbeat.timer gemba-auto-claim.timer
 # Requirements: the node installed with ./install.sh (gembad + Go present), sudo.
 # =============================================================================
 set -euo pipefail
@@ -34,6 +37,9 @@ API="${VALIDATOR_APP:-https://validator.gembachain.io}"
 # the unjail transaction is sent through the public EVM RPC (the node keeps its JSON-RPC off)
 PUBLIC_EVM_RPCS="${PUBLIC_EVM_RPCS:-https://rpc1.gembascan.io https://rpc2.gembascan.io https://rpc3.gembascan.io}"
 EVM_RPC="${EVM_RPC:-${PUBLIC_EVM_RPCS%% *}}"
+AUTO_CLAIM="${AUTO_CLAIM:-on}"; CLAIM_MIN_GMB="${CLAIM_MIN_GMB:-10}"; CLAIM_RESERVE_GMB="${CLAIM_RESERVE_GMB:-0.1}"
+[[ "$AUTO_CLAIM" =~ ^(on|off)$ ]] || { echo "AUTO_CLAIM must be on or off" >&2; exit 1; }
+[[ "$CLAIM_MIN_GMB" =~ ^[0-9]+([.][0-9]+)?$ && "$CLAIM_RESERVE_GMB" =~ ^[0-9]+([.][0-9]+)?$ ]] || { echo "CLAIM_MIN_GMB / CLAIM_RESERVE_GMB must be numbers" >&2; exit 1; }
 
 LOG="${LOG:-$HOME/gemba-watchdog-setup.log}"
 VERBOSE="${VERBOSE:-0}"
@@ -132,6 +138,9 @@ NOTIFY_CMD=
 LOG_FILE=/var/log/gemba-validator-auto.log
 APPLICATION=$APPLICATION
 VALIDATOR_APP=$API
+AUTO_CLAIM=$AUTO_CLAIM
+CLAIM_MIN_GMB=$CLAIM_MIN_GMB
+CLAIM_RESERVE_GMB=$CLAIM_RESERVE_GMB
 EOF
   $SUDO chmod 644 /etc/gemba/validator-auto.env
   $SUDO install -m 0644 "$HERE/auto/systemd/gemba-auto-unjail.service" "$HERE/auto/systemd/gemba-auto-unjail.timer" /etc/systemd/system/
@@ -166,8 +175,43 @@ Persistent=true
 [Install]
 WantedBy=timers.target
 EOF
+  # the daily payout of the rewards (to the operator's payout address; the contract allows no other)
+  $SUDO tee /usr/local/bin/gemba-auto-claim >/dev/null <<'EOF'
+#!/usr/bin/env bash
+# pays the vault's rewards out to the operator's payout address once a day (written by setup-watchdog.sh)
+set -uo pipefail
+. /etc/gemba/validator-auto.env
+[ "${AUTO_CLAIM:-on}" = "on" ] || exit 0
+out=$(/usr/local/bin/gemba-vault-unjail -claim -rpc "$EVM_RPC" -vault "$VAULT_ADDRESS" -key-file "$UNJAILER_KEY_FILE" \
+      -claim-min "${CLAIM_MIN_GMB:-10}" -gas-reserve "${CLAIM_RESERVE_GMB:-0.1}" 2>&1); rc=$?
+echo "[$(date -Is)] auto-claim: $out" >>"${LOG_FILE:-/var/log/gemba-validator-auto.log}"
+exit $rc
+EOF
+  $SUDO chmod 755 /usr/local/bin/gemba-auto-claim
+  $SUDO tee /etc/systemd/system/gemba-auto-claim.service >/dev/null <<'EOF'
+[Unit]
+Description=GembaBlockchain: pay the vault's rewards out to the payout address (daily)
+After=network-online.target
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/gemba-auto-claim
+Nice=10
+EOF
+  # once a day at a time fixed per machine (not every validator in the same minute)
+  $SUDO tee /etc/systemd/system/gemba-auto-claim.timer >/dev/null <<'EOF'
+[Unit]
+Description=Pay the vault's rewards out once a day
+[Timer]
+OnCalendar=*-*-* 00:00:00
+RandomizedDelaySec=23h
+FixedRandomDelay=true
+Persistent=true
+[Install]
+WantedBy=timers.target
+EOF
   $SUDO systemctl daemon-reload
   $SUDO systemctl enable --now gemba-auto-unjail.timer
+  if [ "$AUTO_CLAIM" = "on" ]; then $SUDO systemctl enable --now gemba-auto-claim.timer; else $SUDO systemctl disable --now gemba-auto-claim.timer 2>/dev/null || true; fi
   if [ -n "$APPLICATION" ]; then $SUDO systemctl enable --now gemba-heartbeat.timer; else $SUDO systemctl disable --now gemba-heartbeat.timer 2>/dev/null || true; fi
 }
 
@@ -207,6 +251,7 @@ cat <<EOF
    on this machine ($KEY_FILE), it is never shown.
 
    heartbeat: $HB
+   rewards:   $( [ "$AUTO_CLAIM" = "on" ] && echo "paid out once a day to your payout address when at least $CLAIM_MIN_GMB GMB is pending" || echo "automatic payout off (AUTO_CLAIM=off)")
    watchdog log:  sudo tail -f /var/log/gemba-validator-auto.log
    show the address again:  cat /var/lib/gemba/unjailer.address
 EOF

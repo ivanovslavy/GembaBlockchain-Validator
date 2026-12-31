@@ -104,6 +104,8 @@ ordinary build. Rehearsed on a 4-validator devnet: [`devnet/auto-upgrade-rehears
 ready to copy. It creates an unjail-only key on your machine (only its address is shown), and the watchdog
 restarts a stuck node, waits for sync and calls `vault.unjail()` with that key, which can do nothing else
 ([`auto/vault-unjail`](auto/vault-unjail/)). Proven live: node stopped → jailed → restarted and unjailed by itself.
+The same key pays the rewards out once a day when at least 10 GMB is pending; the contract sends them only to
+the operator's payout address.
 
 **E-mail alerts** come from validator.gembachain.io (jail, missing blocks, a scheduled payout change, low gas for
 the automation, a silent watchdog) — nothing to install.

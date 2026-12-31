@@ -201,12 +201,16 @@ about 50 unjails). The watchdog, every 5 minutes:
 - detects a stuck node (no peers, height not moving) → restarts it → waits for sync;
 - if the validator is jailed, it calls `vault.unjail()` with the unjailer key. That key can't do anything
   else, so a compromised server can't touch your stake;
-- sends a signed heartbeat to the app (off chain, no gas), so the app shows that the automation is alive.
+- sends a signed heartbeat to the app (off chain, no gas), so the app shows that the automation is alive;
+- **pays your rewards out once a day** (`claimRewards()`, at a time fixed per machine) when at least 10 GMB is
+  pending. The contract sends them only to your payout address, so the automation cannot redirect them. It
+  keeps 0.1 GMB on the key for unjails and skips otherwise. One payout costs about 0.001 GMB of gas.
+  `AUTO_CLAIM=off` or `CLAIM_MIN_GMB=25` in front of the command changes it.
 
 **E-mail alerts — from our server, nothing to install.** With a confirmed e-mail in your application, the app
 watches your vault every minute and writes only when something changes: jailed and back, missing blocks (before a
 jail), a payout change was scheduled (3 days to cancel it if it was not you), the automatic unjail is running out
-of gas, the watchdog has gone quiet, the validator is leaving. On by default; each kind can be switched off in
+of gas, the watchdog has gone quiet, the validator is leaving (and, if you switch it on, every payout). On by default; each kind can be switched off in
 the dashboard ("E-mail alerts") or with the link in every mail.
 
 Re-running the command is safe (same key, same address). To stop it:
