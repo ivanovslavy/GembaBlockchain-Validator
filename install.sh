@@ -57,8 +57,9 @@ go_toolchain() {
   if [ -z "$have" ] || [ "$(printf '%s\n%s' "$GO_VERSION" "$have" | sort -V | head -1)" != "$GO_VERSION" ]; then
     local arch; case "$(uname -m)" in x86_64) arch=amd64;; aarch64|arm64) arch=arm64;; *) die "unsupported arch $(uname -m)";; esac
     log "installing Go $GO_VERSION ($arch)"
-    curl -sSL "https://go.dev/dl/go${GO_VERSION}.linux-${arch}.tar.gz" -o /tmp/go.tgz
-    $SUDO rm -rf /usr/local/go && $SUDO tar -C /usr/local -xzf /tmp/go.tgz && rm -f /tmp/go.tgz
+    mkdir -p "$HOME/.cache"
+    curl -sSL "https://go.dev/dl/go${GO_VERSION}.linux-${arch}.tar.gz" -o "$HOME/.cache/go.tgz"
+    $SUDO rm -rf /usr/local/go && $SUDO tar -C /usr/local -xzf "$HOME/.cache/go.tgz" && rm -f "$HOME/.cache/go.tgz"
     $SUDO ln -sf /usr/local/go/bin/go /usr/local/bin/go; $SUDO ln -sf /usr/local/go/bin/gofmt /usr/local/bin/gofmt
   else log "Go $have present ✓"; fi
   export PATH="/usr/local/go/bin:$PATH"
@@ -67,9 +68,13 @@ go_toolchain() {
 build() {
   log "building gembad from the BUNDLED node source (a few minutes the first time)…"
   [ -x "$SRC/gembad/build-gembad.sh" ] || die "bundled source missing at $SRC — is the package complete?"
-  # build-gembad.sh fetches the pinned, PUBLIC cosmos/evm and wires in $SRC (the Gemba modules)
-  OUT=/tmp/gembad.new bash "$SRC/gembad/build-gembad.sh"
-  $SUDO install -m 0755 /tmp/gembad.new "$BIN" && rm -f /tmp/gembad.new
+  # build-gembad.sh fetches the pinned, PUBLIC cosmos/evm and wires in $SRC (the Gemba modules).
+  # Build on DISK, not in /tmp: on Ubuntu 26.04 /tmp is a small RAM tmpfs with a quota and the Go build fails
+  # with "disk quota exceeded" (found on a fresh 26.04 VM, 2026-12-31).
+  local W="${BUILD_WORK:-$HOME/.cache/gemba-build}"
+  mkdir -p "$W/tmp"
+  GOTMPDIR="$W/tmp" BUILD_DIR="$W/evm" OUT="$W/gembad.new" bash "$SRC/gembad/build-gembad.sh"
+  $SUDO install -m 0755 "$W/gembad.new" "$BIN" && rm -rf "$W/gembad.new" "$W/evm" "$W/tmp"
   log "installed $($BIN version 2>/dev/null || echo gembad)"
 }
 
