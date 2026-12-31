@@ -80,6 +80,12 @@ SUDO=""; [ "$(id -u)" -ne 0 ] && SUDO="sudo"
 
 deps() {
   log "installing OS dependencies"
+  # A system installed from an ISO keeps a "cdrom" apt source; once the disc is gone `apt-get update` fails.
+  # Disable it (kept as *.disabled / commented, so it can be restored) — found on a fresh Ubuntu 26.04 VM.
+  if command -v apt-get >/dev/null; then
+    for f in /etc/apt/sources.list.d/cdrom.sources; do [ -f "$f" ] && $SUDO mv "$f" "$f.disabled" && log "disabled the install-disc apt source ($f)"; done
+    [ -f /etc/apt/sources.list ] && grep -qE '^deb cdrom:' /etc/apt/sources.list && $SUDO sed -i 's|^deb cdrom:|# deb cdrom:|' /etc/apt/sources.list && log "disabled the install-disc line in /etc/apt/sources.list"
+  fi
   if   command -v apt-get >/dev/null; then $SUDO apt-get update -qq && $SUDO apt-get install -y -qq git curl jq build-essential ca-certificates >/dev/null
   elif command -v dnf     >/dev/null; then $SUDO dnf install -y -q git curl jq gcc gcc-c++ make ca-certificates >/dev/null
   else warn "unknown package manager — ensure git, curl, jq, gcc/make are installed"; fi
