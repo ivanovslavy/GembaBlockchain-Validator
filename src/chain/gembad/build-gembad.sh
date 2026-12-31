@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # =============================================================================
 # build-gembad.sh — build the `gembad` node binary = pinned cosmos/evm evmd
-# (v0.7.4) + three tracked patches + the GembaBlockchain custom modules wired in.
+# (v0.7.4) + the tracked patches below + the GembaBlockchain custom modules wired in.
 #
 # We do NOT vendor evmd into the repo. Instead we fetch the pinned reference app
 # at build time (as in Phase 1) and apply a small, version-pinned wiring patch
@@ -72,6 +72,12 @@ git -C "$BUILD_DIR" apply --recount "$HERE/gembad-blobbasefee.patch"
 echo ">> applying gembad Validator Vault patch (registered vaults may create/edit their validator)"
 git -C "$BUILD_DIR" apply --recount "$HERE/gembad-vault-registry.patch"
 
+# Automatic upgrades (2027-01): a binary built for an on-chain software-upgrade plan registers a handler for
+# that plan (UPGRADE_NAME, stamped below). Empty for every ordinary build = no extra handler = not
+# state-machine-breaking. The upgrade agent (gemba-validator/auto/upgrade-agent.sh) sets it.
+echo ">> applying gembad upgrade-handler patch (handler for the plan named by UPGRADE_NAME, if any)"
+git -C "$BUILD_DIR" apply --recount "$HERE/gembad-upgrade-handler.patch"
+
 echo ">> pointing evmd at the local gemba chain module ($CHAIN_DIR)"
 cd "$BUILD_DIR/evmd"
 go mod edit -require=github.com/ivanovslavy/GembaBlockchain/chain@v0.0.0
@@ -107,6 +113,12 @@ LDFLAGS="-s -w \
   -X ${EVM_VER}.AppVersion=${GEMBAD_VERSION} \
   -X ${EVM_VER}.GitCommit=${GEMBAD_COMMIT} \
   -X ${EVM_VER}.BuildDate=${BUILD_DATE}"
+UPGRADE_NAME="${UPGRADE_NAME:-}"
+if [ -n "$UPGRADE_NAME" ]; then
+  [[ "$UPGRADE_NAME" =~ ^[A-Za-z0-9._-]{1,64}$ ]] || { echo "FATAL: bad UPGRADE_NAME"; exit 1; }
+  LDFLAGS="$LDFLAGS -X github.com/cosmos/evm/evmd.GembaUpgradeName=${UPGRADE_NAME}"
+  echo ">> this binary applies the on-chain upgrade plan \"$UPGRADE_NAME\""
+fi
 go build -trimpath -ldflags "$LDFLAGS" -o "$OUT" ./cmd/evmd
 sha256sum "$OUT"
 echo "OK: $OUT (version ${GEMBAD_VERSION}, commit ${GEMBAD_COMMIT})"

@@ -38,7 +38,9 @@ HOME_DIR="${HOME_DIR:-$HOME/.gembad}"
 ENABLE_JSONRPC="${ENABLE_JSONRPC:-false}" # true only for RPC providers / explorers
 SVC_USER="${SVC_USER:-$USER}"
 SRC="$HERE/src/chain"                      # bundled node source (self-contained)
-BIN=/usr/local/bin/gembad
+BIN=/usr/local/bin/gembad                  # a link to the binary cosmovisor runs now (CLI, watchdog)
+CV="$HOME_DIR/cosmovisor"                  # cosmovisor layout: genesis/bin, upgrades/<plan>/bin, current -> the one in use
+COSMOVISOR_VERSION="${COSMOVISOR_VERSION:-v1.7.3}"
 
 log()  { printf '\033[1;32m>> %s\033[0m\n' "$*"; }
 # ---- friendly progress: one line per step, overall %, elapsed time; everything else goes to $LOG -------------
@@ -104,7 +106,28 @@ go_toolchain() {
   export PATH="/usr/local/go/bin:$PATH"
 }
 
+# where the built binary goes: the directory cosmovisor runs now (genesis/bin before the first on-chain upgrade).
+# /usr/local/bin/gembad becomes a link to it, so `gembad …` always runs the version the node runs.
+place_binary() { # place_binary <file>
+  mkdir -p "$CV/genesis/bin"
+  [ -e "$CV/current" ] || ln -sfn "$CV/genesis" "$CV/current"
+  local d; d="$(readlink -f "$CV/current")/bin"; mkdir -p "$d"
+  install -m 0755 "$1" "$d/gembad.new" && mv "$d/gembad.new" "$d/gembad"
+  if [ -f "$BIN" ] && [ ! -L "$BIN" ]; then $SUDO mv "$BIN" "$BIN.before-cosmovisor"; fi   # an older install: keep its binary aside
+  $SUDO ln -sfn "$CV/current/bin/gembad" "$BIN"
+}
+
 build() {
+  # a re-run on the same version does not rebuild (FORCE_BUILD=1 does)
+  if [ "${FORCE_BUILD:-0}" != "1" ] && [ -n "${NODE_SOURCE_COMMIT:-}" ]; then
+    local cur=""
+    if [ -x "$CV/current/bin/gembad" ]; then cur=$("$CV/current/bin/gembad" version 2>/dev/null || true)
+    elif [ -x "$BIN" ]; then cur=$("$BIN" version 2>/dev/null || true); fi
+    if [ "$cur" = "$NODE_SOURCE_COMMIT" ]; then
+      [ -x "$CV/current/bin/gembad" ] || place_binary "$(readlink -f "$BIN")"
+      log "gembad $cur already built ✓"; return
+    fi
+  fi
   log "building gembad from the BUNDLED node source (a few minutes the first time)…"
   [ -x "$SRC/gembad/build-gembad.sh" ] || die "bundled source missing at $SRC — is the package complete?"
   # build-gembad.sh fetches the pinned, PUBLIC cosmos/evm and wires in $SRC (the Gemba modules).
@@ -114,8 +137,48 @@ build() {
   mkdir -p "$W/tmp"
   GOTMPDIR="$W/tmp" BUILD_DIR="$W/evm" OUT="$W/gembad.new" \
     GEMBAD_VERSION="${NODE_SOURCE_COMMIT:-}" GEMBAD_COMMIT="${NODE_SOURCE_COMMIT:-}" bash "$SRC/gembad/build-gembad.sh"
-  $SUDO install -m 0755 "$W/gembad.new" "$BIN" && rm -rf "$W/gembad.new" "$W/evm" "$W/tmp"
+  place_binary "$W/gembad.new" && rm -rf "$W/gembad.new" "$W/evm" "$W/tmp"
   log "installed $($BIN version 2>/dev/null || echo gembad)"
+}
+
+# cosmovisor runs gembad and, at the height of an on-chain software upgrade, switches to the binary the
+# upgrade agent prepared (auto/upgrade-agent.sh) — automatic upgrades, on every node, by default.
+cosmovisor_install() {
+  if command -v cosmovisor >/dev/null && cosmovisor version 2>/dev/null | grep -q "${COSMOVISOR_VERSION#v}"; then log "cosmovisor $COSMOVISOR_VERSION present ✓"; return; fi
+  local W="${BUILD_WORK:-$HOME/.cache/gemba-build}"; mkdir -p "$W/tmp" "$W/bin"
+  GOTMPDIR="$W/tmp" GOBIN="$W/bin" go install "cosmossdk.io/tools/cosmovisor/cmd/cosmovisor@$COSMOVISOR_VERSION"
+  $SUDO install -m 0755 "$W/bin/cosmovisor" /usr/local/bin/cosmovisor && rm -rf "$W/bin" "$W/tmp"
+  log "installed cosmovisor $COSMOVISOR_VERSION"
+}
+
+# the upgrade agent: every 10 minutes, as the node's user; prepares the binary for a scheduled upgrade
+upgrade_agent() {
+  $SUDO install -m 0755 "$HERE/auto/upgrade-agent.sh" /usr/local/bin/gemba-upgrade-agent
+  $SUDO install -d -m 0755 /etc/gemba
+  printf '# written by install.sh\nHOME_DIR=%s\nNODE=tcp://localhost:26657\n' "$HOME_DIR" | $SUDO tee /etc/gemba/upgrade-agent.env >/dev/null
+  $SUDO tee /etc/systemd/system/gemba-upgrade-agent.service >/dev/null <<UNIT
+[Unit]
+Description=GembaBlockchain upgrade agent: prepares the binary for a scheduled on-chain upgrade
+After=network-online.target gembad.service
+[Service]
+Type=oneshot
+User=$SVC_USER
+Environment=HOME=$HOME
+ExecStart=/usr/local/bin/gemba-upgrade-agent
+Nice=15
+IOSchedulingClass=idle
+UNIT
+  $SUDO tee /etc/systemd/system/gemba-upgrade-agent.timer >/dev/null <<'UNIT'
+[Unit]
+Description=Check for a scheduled on-chain upgrade every 10 minutes
+[Timer]
+OnCalendar=*:0/10
+RandomizedDelaySec=60
+Persistent=true
+[Install]
+WantedBy=timers.target
+UNIT
+  $SUDO systemctl daemon-reload && $SUDO systemctl enable --now gemba-upgrade-agent.timer
 }
 
 init_node() {
@@ -205,7 +268,7 @@ snapshot() {
 
 service() {
   log "installing + starting systemd service"
-  local START="$BIN start --home $HOME_DIR --chain-id $CHAIN_ID --evm.evm-chain-id $EVM_CHAIN_ID --minimum-gas-prices $MIN_GAS_PRICES"
+  local START="/usr/local/bin/cosmovisor run start --home $HOME_DIR --chain-id $CHAIN_ID --evm.evm-chain-id $EVM_CHAIN_ID --minimum-gas-prices $MIN_GAS_PRICES"
   [ "$ENABLE_JSONRPC" = "true" ] && START="$START --json-rpc.enable=true --json-rpc.address 0.0.0.0:8545 --json-rpc.ws-address 0.0.0.0:8546 --json-rpc.api eth,net,web3,txpool,debug"
   $SUDO tee /etc/systemd/system/gembad.service >/dev/null <<EOF
 [Unit]
@@ -218,6 +281,12 @@ Type=simple
 # gembad's root command builds a temporary app that reads upgrade info from a RELATIVE "data" dir: run it from
 # the node home, otherwise it panics under a read-only working directory (found on the Pi, 2026-12-31)
 WorkingDirectory=$HOME_DIR
+# cosmovisor: switches to the prepared binary at an upgrade height and starts it again (no downloads, no backups)
+Environment=DAEMON_NAME=gembad
+Environment=DAEMON_HOME=$HOME_DIR
+Environment=DAEMON_ALLOW_DOWNLOAD_BINARIES=false
+Environment=DAEMON_RESTART_AFTER_UPGRADE=true
+Environment=UNSAFE_SKIP_BACKUP=true
 ExecStart=$START
 Restart=always
 RestartSec=5
@@ -225,7 +294,8 @@ LimitNOFILE=65535
 [Install]
 WantedBy=multi-user.target
 EOF
-  $SUDO systemctl daemon-reload && $SUDO systemctl enable --now gembad
+  # restart, not only enable: a re-run (an update, or the switch to cosmovisor) must start the new service
+  $SUDO systemctl daemon-reload && $SUDO systemctl enable gembad && $SUDO systemctl restart gembad
 }
 
 status() {
@@ -241,7 +311,8 @@ status() {
  ✅ GembaBlockchain node running ($NETWORK)   binary: $($BIN version 2>/dev/null)
     logs:   journalctl -u gembad -f
     status: curl -s localhost:26657/status | jq .result.sync_info
-    update: re-run ./install.sh
+    update: automatic — on-chain upgrades are prepared and applied by themselves
+            (gemba-upgrade-agent + cosmovisor); re-run ./install.sh after git pull for installer changes
 
  When catching_up=false (fully synced), BECOME A VALIDATOR — with your own GMB as below,
  or with GMB lent by GEMBA through a Validator Vault: https://validator.gembachain.io
@@ -264,11 +335,13 @@ printf '\033[1mGembaChain node installer\033[0m — %s · moniker %s · log %s\n
 sudo_upfront
 step 5  "Installing system packages"            "1–2 min"   deps
 step 5  "Installing Go $GO_VERSION"              "1 min"     go_toolchain
-step 55 "Building the node from source"         "10–15 min" build
+step 50 "Building the node from source"         "10–15 min" build
+step 5  "Installing cosmovisor (auto upgrades)"  "1 min"     cosmovisor_install
 step 2  "Initialising the node"                 ""          init_node
 step 2  "Installing the genesis (sha256 check)" ""          genesis
 step 1  "Configuring (light profile)"           ""          configure
 step 25 "Fast start from the latest snapshot"   "2–5 min"   snapshot
-step 5  "Starting the service"                  ""          service
+step 4  "Starting the service"                  ""          service
+step 1  "Automatic upgrades"                    ""          upgrade_agent
 echo
 status

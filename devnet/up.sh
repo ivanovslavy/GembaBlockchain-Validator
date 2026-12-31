@@ -42,6 +42,13 @@ if [ "${PREINSTALL_EIP2935:-0}" = "1" ]; then
   jq '.app_state.evm.preinstalls += [{"name":"EIP-2935 history storage","address":"0x0000F90827F1C53a10cb7A02335B175320002935","code":"0x3373fffffffffffffffffffffffffffffffffffffffe14604657602036036042575f35600143038111604257611fff81430311604257611fff9006545f5260205ff35b5f5ffd5b5f35611fff60014303065500"}]' "$GEN" >"$T" && mv "$T" "$GEN"
   echo "   + EIP-2935 preinstall in genesis"
 fi
+# GOV_FAST=1: short governance (upgrade rehearsals): 20 s voting, a tiny deposit
+if [ "${GOV_FAST:-0}" = "1" ]; then
+  jq '.app_state.gov.params.voting_period="20s" | .app_state.gov.params.expedited_voting_period="10s"
+    | .app_state.gov.params.min_deposit=[{"denom":"agmb","amount":"10000000"}]
+    | .app_state.gov.params.expedited_min_deposit=[{"denom":"agmb","amount":"20000000"}]' "$GEN" >"$T" && mv "$T" "$GEN"
+  echo "   + governance: 20 s voting"
+fi
 for i in $(seq 1 $((N-1))); do cp "$GEN" "$BASE/node$i/config/genesis.json"; done
 for i in $(seq 0 $((N-1))); do
   C="$BASE/node$i/config/config.toml"
@@ -49,6 +56,8 @@ for i in $(seq 0 $((N-1))); do
   sed -i 's/^timeout_commit = .*/timeout_commit = "1s"/' "$C"
 done
 
+# NO_START=1: initialise only (the caller starts the nodes itself, e.g. under cosmovisor)
+[ "${NO_START:-0}" = "1" ] && { echo ">> initialised, not started (NO_START=1)"; exit 0; }
 echo ">> start $N nodes"
 for i in $(seq 0 $((N-1))); do
   RPC=$((26657+${PORT_OFFSET:-0}+i*100)); JRPC=$((8545+${PORT_OFFSET:-0}+i*100))
