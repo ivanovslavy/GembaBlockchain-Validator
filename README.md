@@ -28,7 +28,9 @@ you control. The rewards are yours. Everything is guided by the web wizard at
    the validator from your vault.
 
 Optional, one command shown by the wizard: automatic unjail, a daily payout of the rewards, security updates and
-e-mail alerts ([`setup-watchdog.sh`](setup-watchdog.sh), §3). Questions: https://gembachain.io/#contact.
+e-mail alerts ([`setup-watchdog.sh`](setup-watchdog.sh), §3). Leaving: "Stop the validator" in the dashboard pays your
+rewards out at once; after the 21-day unbonding the vault is settled automatically and your own stake waits for you to
+withdraw. Questions: https://gembachain.io/#contact.
 
 ## The two ways, side by side
 

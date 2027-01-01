@@ -235,7 +235,10 @@ Never run a second copy of the validator "for safety". That is the double sign f
 
 ## 7. Leaving, and being removed
 
-- **You leave:** `requestExit()` → after 21 days `reclaim()` → `withdrawOwnShare()`.
+- **You leave:** "Stop the validator" (`requestExit()`) — it leaves the set at once and your pending rewards and
+  commission are paid out in the same transaction. After the 21-day unbonding **the app settles the vault by
+  itself** (`reclaim()`, which anyone may call): GEMBA's share goes back to the treasury, your own stake waits in the
+  vault and you get an e-mail. Then "Withdraw my share" (`withdrawOwnShare()`) with your operator wallet.
 - **GEMBA removes you** (a breach of the validator agreement, or downtime longer than the agreement allows):
   a 2-of-3 multisig calls `factory.forceExit(vault, reason)`. The money path is identical. Your rewards and
   your own stake are never affected.
