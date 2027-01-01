@@ -2,12 +2,20 @@
 
 **Network:** gemba-testnet-1 (EVM chain id 821207). Testnet GMB has no market price.
 **App:** https://validator.gembachain.io · **Explorer:** https://testnet.gembascan.io
-**Status (2026-12-31):** the Validator Vault contracts and the chain support (gembad `a6d6849`) are live on
-the testnet. Addresses: [`contracts/deployments/validator-vault-gemba-testnet-1.json`](../contracts/deployments/).
+**Status (2027-01-01):** the Validator Vault contracts and the chain support (gembad `a6d6849`) are live on
+the testnet; the wizard, automatic unjail, payouts, e-mail alerts and automatic upgrades are live. Addresses: [`contracts/deployments/validator-vault-gemba-testnet-1.json`](../contracts/deployments/).
 
 GEMBA runs the four genesis validators. Anybody else can run one too: you bring the node, and GEMBA lends you
 the GMB stake. The stake stays locked in a contract, the **Validator Vault**, that you control. It can only
 ever be used for your validator. Whatever the validator earns is yours.
+
+**In short — 6 steps, about 30 minutes, no investment:**
+1. MetaMask with the testnet (one click on [gembachain.io](https://gembachain.io)).
+2. 10 GMB of gas from the faucet at [gembachain.io/#faucet](https://gembachain.io/#faucet) (sign in with Google or GitHub; once every 24 h).
+3. Apply in the wizard at [validator.gembachain.io](https://validator.gembachain.io) → **Launch application** (optional checks raise the stake from 1 000 up to 10 000 GMB).
+4. GEMBA opens and funds your Validator Vault.
+5. Install the node: `git clone https://github.com/ivanovslavy/GembaBlockchain-Validator.git && cd GembaBlockchain-Validator && ./install.sh` (§3).
+6. Paste the node's key into the wizard and sign: the validator is created. Optional: automatic unjail, payouts, updates and alerts (§6).
 
 ---
 

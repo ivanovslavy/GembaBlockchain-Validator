@@ -4,7 +4,33 @@
 and a full EVM (Solidity, MetaMask, Foundry, ethers/viem). This repository is the public way to run a node and
 become a validator on the **testnet** (`gemba-testnet-1`, EVM chain id `821207`). Testnet GMB has no market price.
 
-There are two ways to become a validator:
+## Become a validator in 6 steps — no investment (recommended)
+
+You bring the node; GEMBA lends the stake (1 000–10 000 testnet GMB) through a **Validator Vault**, a contract only
+you control. The rewards are yours. Everything is guided by the web wizard at
+**[validator.gembachain.io](https://validator.gembachain.io)**. About 30 minutes.
+
+1. **Wallet** — MetaMask with the GembaChain testnet (chain id `821207`, RPC `https://rpc1.gembascan.io`); one click on
+   [gembachain.io](https://gembachain.io).
+2. **Gas** — the faucet at **[gembachain.io/#faucet](https://gembachain.io/#faucet)**: sign in with Google or GitHub and it
+   sends **10 GMB** free (once every 24 hours). About 0.1 GMB covers all your transactions.
+3. **Apply** — [validator.gembachain.io](https://validator.gembachain.io) → **Launch application**. Apply as a person or a
+   company. Optional checks add points (Gemba Verify, a short test, 72 h of node uptime, a watchdog); none is required.
+   Everyone starts with **1 000 GMB**; points raise it up to **10 000 GMB**.
+4. **Vault** — GEMBA's treasury opens and funds a Validator Vault for your wallet. The stake can only back your
+   validator and returns to the treasury when you leave.
+5. **Node** — on your Linux machine (a Raspberry Pi 5 with 4 GB is enough):
+   ```bash
+   git clone https://github.com/ivanovslavy/GembaBlockchain-Validator.git && cd GembaBlockchain-Validator && ./install.sh
+   ```
+   It builds the node from source, starts it from a verified snapshot and upgrades it automatically (details in §1).
+6. **Validator** — paste your node's key (`gembad comet show-validator`) into the wizard and sign. The wizard creates
+   the validator from your vault.
+
+Optional, one command shown by the wizard: automatic unjail, a daily payout of the rewards, security updates and
+e-mail alerts ([`setup-watchdog.sh`](setup-watchdog.sh), §3). Questions: https://gembachain.io/#contact.
+
+## The two ways, side by side
 
 | | **A. With your own GMB** | **B. With GMB lent by GEMBA — Validator Vault** |
 |---|---|---|

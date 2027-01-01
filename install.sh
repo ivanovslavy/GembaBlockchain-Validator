@@ -314,10 +314,14 @@ status() {
     update: automatic — on-chain upgrades are prepared and applied by themselves
             (gemba-upgrade-agent + cosmovisor); re-run ./install.sh after git pull for installer changes
 
- When catching_up=false (fully synced), BECOME A VALIDATOR — with your own GMB as below,
- or with GMB lent by GEMBA through a Validator Vault: https://validator.gembachain.io
-   gembad keys add validator                 # or import an existing key
-   # fund it with GMB from the faucet above the $MIN_SELF_BOND_GMB GMB min self-bond, then:
+ When catching_up=false (fully synced), BECOME A VALIDATOR — no investment needed:
+   1. gas: 10 GMB free from https://gembachain.io/#faucet (sign in with Google or GitHub)
+   2. open https://validator.gembachain.io → "Launch application": GEMBA lends 1 000–10 000 GMB
+      through a Validator Vault you control; the wizard guides every step
+   3. your node's key for the wizard:   gembad comet show-validator
+
+ Or with at least $MIN_SELF_BOND_GMB GMB of YOUR OWN (the faucet gives only 10 GMB a day):
+   gembad keys add validator                 # or import an existing key, then fund it and:
    gembad tx staking create-validator \\
      --amount ${MIN_SELF_BOND_GMB}000000000000000000agmb \\
      --pubkey "\$(gembad comet show-validator)" \\
