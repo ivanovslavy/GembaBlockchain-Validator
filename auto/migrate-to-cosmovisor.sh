@@ -54,13 +54,18 @@ for c in git jq curl tar; do command -v $c >/dev/null || die "missing: $c"; done
 
 # ---------------------------------------------------------------- 2. cosmovisor (temporary Go, removed afterwards)
 if ! { command -v cosmovisor >/dev/null && cosmovisor version --cosmovisor-only 2>&1 | grep -q "${COSMOVISOR_VERSION#v}"; }; then
-  W=/var/cache/gemba-migrate; rm -rf "$W"; mkdir -p "$W"
+  W=/var/cache/gemba-migrate; { chmod -R u+w "$W" 2>/dev/null || true; }; rm -rf "$W"; mkdir -p "$W"
   case "$(uname -m)" in x86_64) arch=amd64;; aarch64|arm64) arch=arm64;; *) die "unsupported arch";; esac
   say "building cosmovisor $COSMOVISOR_VERSION (temporary Go $GO_VERSION)"
   curl -sSfL "https://go.dev/dl/go${GO_VERSION}.linux-${arch}.tar.gz" | tar -C "$W" -xz
-  GOPATH="$W/gopath" GOCACHE="$W/gocache" GOTMPDIR="$W" GOBIN="$W/bin" nice -n 10 "$W/go/bin/go" install "cosmossdk.io/tools/cosmovisor/cmd/cosmovisor@$COSMOVISOR_VERSION"
+  # up to 3 tries: the module download can stall on a flaky IPv6 route (seen on a Contabo box, 2027-01-01)
+  for try in 1 2 3; do
+    GOPATH="$W/gopath" GOCACHE="$W/gocache" GOTMPDIR="$W" GOBIN="$W/bin" nice -n 10 "$W/go/bin/go" install "cosmossdk.io/tools/cosmovisor/cmd/cosmovisor@$COSMOVISOR_VERSION" && break
+    [ "$try" = 3 ] && { { chmod -R u+w "$W" 2>/dev/null || true; }; rm -rf "$W"; die "could not build cosmovisor (network) — nothing was changed; try again later"; }
+    warn "cosmovisor build failed (try $try of 3) — retrying in 20 s"; sleep 20
+  done
   install -m 0755 "$W/bin/cosmovisor" /usr/local/bin/cosmovisor
-  rm -rf "$W"
+  { chmod -R u+w "$W" 2>/dev/null || true; }; rm -rf "$W"
 fi
 say "cosmovisor: $(cosmovisor version --cosmovisor-only 2>&1 | head -1)"
 
