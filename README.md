@@ -99,6 +99,9 @@ with the commit of this repository); the agent builds exactly that commit from s
 upgrade height cosmovisor switches to it. The node patch that makes this work,
 [`src/chain/gembad/gembad-upgrade-handler.patch`](src/chain/gembad/gembad-upgrade-handler.patch), is inert in every
 ordinary build. Rehearsed on a 4-validator devnet: [`devnet/auto-upgrade-rehearsal.sh`](devnet/auto-upgrade-rehearsal.sh).
+A node installed some other way (own service, user and directories) moves onto it with
+[`auto/migrate-to-cosmovisor.sh <service>`](auto/migrate-to-cosmovisor.sh): one restart, the unit's hardening kept,
+automatic rollback if the node does not come back.
 
 **Automatic unjail (optional, one command):** [`setup-watchdog.sh`](setup-watchdog.sh) — the app's wizard gives it
 ready to copy. It creates an unjail-only key on your machine (only its address is shown), and the watchdog
