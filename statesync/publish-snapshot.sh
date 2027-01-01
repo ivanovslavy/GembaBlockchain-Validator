@@ -15,7 +15,8 @@ OUT=${OUT:-/var/www/statesync/snapshots}
 PUBLIC_BASE=${PUBLIC_BASE:-https://statesync.gembachain.io}
 CHAIN_ID=${CHAIN_ID:-gemba-testnet-1}
 KEEP=${KEEP:-2}
-BIN=${BIN:-/usr/local/bin/gembad}
+BIN=${BIN:-$NODE_HOME/cosmovisor/current/bin/gembad}   # the version the provider node runs now (cosmovisor); after an upgrade it matches its data
+[ -x "$BIN" ] || BIN=/usr/local/bin/gembad
 log() { logger -t gemba-snapshot-publish -- "$*"; echo "$*"; }
 
 mkdir -p "$OUT"
