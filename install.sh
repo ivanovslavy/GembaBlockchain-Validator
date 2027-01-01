@@ -144,7 +144,7 @@ build() {
 # cosmovisor runs gembad and, at the height of an on-chain software upgrade, switches to the binary the
 # upgrade agent prepared (auto/upgrade-agent.sh) — automatic upgrades, on every node, by default.
 cosmovisor_install() {
-  if command -v cosmovisor >/dev/null && cosmovisor version 2>/dev/null | grep -q "${COSMOVISOR_VERSION#v}"; then log "cosmovisor $COSMOVISOR_VERSION present ✓"; return; fi
+  if command -v cosmovisor >/dev/null && cosmovisor version --cosmovisor-only 2>&1 | grep -q "${COSMOVISOR_VERSION#v}"; then log "cosmovisor $COSMOVISOR_VERSION present ✓"; return; fi
   local W="${BUILD_WORK:-$HOME/.cache/gemba-build}"; mkdir -p "$W/tmp" "$W/bin"
   GOTMPDIR="$W/tmp" GOBIN="$W/bin" go install "cosmossdk.io/tools/cosmovisor/cmd/cosmovisor@$COSMOVISOR_VERSION"
   $SUDO install -m 0755 "$W/bin/cosmovisor" /usr/local/bin/cosmovisor && rm -rf "$W/bin" "$W/tmp"

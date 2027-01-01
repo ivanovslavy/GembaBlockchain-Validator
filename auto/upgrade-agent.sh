@@ -27,10 +27,27 @@ mkdir -p "$CACHE"
 LOG="$CACHE/agent.log"
 log() { echo "[$(date -Is)] $*" >>"$LOG"; [ -t 1 ] && echo "$*"; return 0; }
 exec 9>"$CACHE/.lock"; flock -n 9 || exit 0            # one run at a time
+# gembad's root command reads a RELATIVE "data" dir: from a timer the working directory is / (not writable), and
+# every query would panic — which used to look like "no upgrade scheduled". Run from our own writable cache.
+cd "$CACHE"
+# Go keeps its module and build caches inside our cache (never in the user's own ~/go or ~/.cache)
+export GOPATH="$CACHE/gopath" GOCACHE="$CACHE/gocache"
+clean_cache() { # clean_cache [build dir to keep]: everything a finished build no longer needs (~4-5 GB)
+  [ -d "$GOPATH" ] && chmod -R u+w "$GOPATH" 2>/dev/null; rm -rf "$GOPATH" "$GOCACHE" "$CACHE"/src-* "$CACHE"/go-* "$CACHE"/evm-* "$CACHE/tmp"
+  [ -d "$CACHE/builds" ] && find "$CACHE/builds" -mindepth 1 -maxdepth 1 -type d ! -name "${1:-__none__}" -exec rm -rf {} + 2>/dev/null
+  return 0
+}
 
-plan=$("$GEMBAD" query upgrade plan --node "$NODE" -o json 2>/dev/null || true); [ -n "$plan" ] || plan='{}'
+# a failed query is an error, never "nothing scheduled"
+if ! plan=$("$GEMBAD" query upgrade plan --node "$NODE" -o json 2>"$CACHE/query.err"); then
+  log "cannot ask the node for a scheduled upgrade ($NODE): $(tail -c 300 "$CACHE/query.err" | tr '\n' ' ')"; exit 1
+fi
+[ -n "$plan" ] || plan='{}'
 name=$(jq -r '(.plan // .).name // empty' <<<"$plan" 2>/dev/null || true)
-[ -n "$name" ] || exit 0                                # nothing scheduled
+if [ -z "$name" ]; then                                 # nothing scheduled: leftovers of a past upgrade can go
+  [ -d "$GOPATH" ] || [ -n "$(ls -A "$CACHE/builds" 2>/dev/null)" ] && { clean_cache; log "no upgrade scheduled — cache cleaned"; }
+  exit 0
+fi
 height=$(jq -r '(.plan // .).height // empty' <<<"$plan")
 info=$(jq -r '(.plan // .).info // empty' <<<"$plan")
 [[ "$name" =~ ^[A-Za-z0-9._-]{1,64}$ ]] || { log "plan name '$name' refused (letters, digits . _ - only)"; exit 1; }
@@ -84,3 +101,7 @@ mkdir -p "$dest"
 install -m 0755 "$out" "$dest/gembad.new" && mv "$dest/gembad.new" "$dest/gembad"
 echo "$commit" >"$dest/.prepared-commit"
 log "plan $name READY: $dest/gembad ($short) — cosmovisor switches to it at height $height"
+# free the disk: the Go module and build caches, the extracted source and older builds (~4-5 GB) are not needed
+# once the binary is in place (the next plan downloads what it needs again)
+clean_cache "$name-$short"
+log "cache cleaned: $(du -sh "$CACHE" 2>/dev/null | cut -f1) left"
